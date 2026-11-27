@@ -53,6 +53,12 @@
 
   .memorial-hero .portrait { margin-bottom: var(--space-3); }
 
+  .memorial-hero .share .btn--outline {
+    --outline-color: var(--white);
+    --outline-hover: var(--color-on-inverse-faint);
+    --color-focus-ring: var(--white);
+  }
+
   .memorial-hero__eyebrow {
     font-size: 0.78rem;
     font-weight: 700;
