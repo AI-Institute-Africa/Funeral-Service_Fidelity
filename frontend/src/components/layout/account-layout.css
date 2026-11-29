@@ -69,6 +69,47 @@
 
   .account-nav__link[aria-current='page'] .icon { color: var(--color-accent); }
 
+  .account-nav__toggle {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .account-nav__toggle::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    margin-inline-start: auto;
+    flex: 0 0 auto;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .account-nav__toggle[aria-expanded='true']::after { transform: rotate(225deg); }
+
+  .account-nav__group-items {
+    margin-inline-start: var(--space-5);
+    padding-inline-start: var(--space-2);
+    border-inline-start: 1px solid var(--color-border);
+  }
+
+  .account-nav__group-items[hidden] { display: none; }
+
+  .account-nav__group-items .account-nav__link {
+    min-height: 40px;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .account-side__menu-toggle { display: none; }
+
   .account-nav__heading {
     margin: var(--space-5) 0 var(--space-2) var(--space-3);
     font-size: 0.74rem;
@@ -118,6 +159,33 @@
     .account-aside-mobile { display: block; margin-top: var(--space-6); }
     .account-frame { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(var(--tabbar-h) + var(--space-6)); }
     .account-side { display: none; }
+    .account-side--grouped {
+      position: static;
+      display: block;
+      max-height: none;
+      overflow: visible;
+      padding: 0;
+      width: 100%;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+    }
+    .account-side__menu-toggle { display: flex; }
+    .account-side--grouped .account-side__navigation {
+      max-height: min(60dvh, 32rem);
+      overflow-y: auto;
+      padding: var(--space-2);
+      border-top: 1px solid var(--color-border);
+      background: var(--color-bg);
+      border-radius: 0 0 var(--radius-md) var(--radius-md);
+    }
+    .account-side--grouped .account-side__navigation:not(.is-open),
+    .account-side__help { display: none; }
+    .account-frame:has(.account-side--grouped) {
+      gap: var(--space-4);
+      padding-block-end: 0;
+    }
+    .account-side--grouped + .account-main { padding-block-end: var(--section-pad); }
     .account-user__name { display: none; }
 
     .account-tabbar {

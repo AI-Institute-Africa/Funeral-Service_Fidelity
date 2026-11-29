@@ -1,10 +1,10 @@
-import { Suspense, type CSSProperties, type ReactNode } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Suspense, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Avatar } from '@/components/ui/Avatar'
 import { Icon } from '@/components/ui/Icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { paths } from '@/config/routes'
-import type { AccountNavItem } from '@/config/site'
+import type { AccountNavGroup, AccountNavItem } from '@/config/site'
 import { useAuth, useSignOutAndLeave } from '@/features/auth'
 import { CartButton } from '@/features/marketplace'
 import { ErrorBoundary } from '@/app/ErrorBoundary'
@@ -22,12 +22,49 @@ function PageSkeleton({ label }: { label: string }) {
   )
 }
 
+function SidebarNavGroup({ group, onNavigate }: { group: AccountNavGroup; onNavigate: () => void }) {
+  const id = useId()
+  const { key } = useLocation()
+  const [override, setOverride] = useState<{ key: string; expanded: boolean }>()
+  const expanded = override?.key === key ? override.expanded : Boolean(group.currentTo)
+
+  return (
+    <>
+      <button
+        type="button"
+        className="account-nav__link account-nav__toggle"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => setOverride({ key, expanded: !expanded })}
+      >
+        <Icon name={group.icon} />
+        {group.label}
+      </button>
+      <ul id={id} className="account-nav account-nav__group-items" hidden={!expanded}>
+        {group.items.map((item) => (
+          <li key={item.to}>
+            <Link
+              to={item.to}
+              className="account-nav__link"
+              aria-current={item.to === group.currentTo ? 'page' : undefined}
+              onClick={onNavigate}
+            >
+              <Icon name={item.icon} size={16} />
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 type AppShellProps = {
   brandTo: string
   /** Under the logo: "My account", "Administrator"... */
   subtitle: string
   navLabel: string
-  nav: AccountNavItem[]
+  nav: Array<AccountNavItem | AccountNavGroup>
   /** Shown under the navigation on desktop. */
   aside?: ReactNode
   /** Customers get a basket button; staff don't. */
@@ -40,6 +77,12 @@ type AppShellProps = {
 export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = false, loadingLabel }: AppShellProps) {
   const { user } = useAuth()
   const handleSignOut = useSignOutAndLeave()
+  const id = useId()
+  const { key } = useLocation()
+  const [openMenuAt, setOpenMenuAt] = useState<string>()
+  const mobileMenuOpen = openMenuAt === key
+  const hasGroups = nav.some((item) => 'items' in item)
+  const closeMobileMenu = () => setOpenMenuAt(undefined)
 
   return (
     <div className="site-shell account-shell">
@@ -71,10 +114,29 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
       </header>
 
       <div className="container account-frame">
-        <aside className="account-side">
-          <nav aria-label={navLabel}>
+        <aside className={hasGroups ? 'account-side account-side--grouped' : 'account-side'}>
+          {hasGroups && (
+            <button
+              type="button"
+              className="account-nav__link account-nav__toggle account-side__menu-toggle"
+              aria-expanded={mobileMenuOpen}
+              aria-controls={id}
+              onClick={() => setOpenMenuAt(mobileMenuOpen ? undefined : key)}
+            >
+              <Icon name="menu" />
+              {navLabel} menu
+            </button>
+          )}
+          <nav id={id} className={mobileMenuOpen ? 'account-side__navigation is-open' : 'account-side__navigation'} aria-label={navLabel}>
             <ul className="account-nav">
               {nav.map((item) => {
+                if ('items' in item) {
+                  return (
+                    <li key={item.label}>
+                      <SidebarNavGroup group={item} onNavigate={closeMobileMenu} />
+                    </li>
+                  )
+                }
                 const isExternal = item.to.startsWith('http://') || item.to.startsWith('https://')
                 return (
                   <li key={item.to}>
@@ -84,7 +146,7 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
                         {item.label}
                       </a>
                     ) : (
-                      <NavLink to={item.to} end={item.end} className="account-nav__link">
+                      <NavLink to={item.to} end={item.end} className="account-nav__link" onClick={closeMobileMenu}>
                         <Icon name={item.icon} size={20} />
                         {item.label}
                       </NavLink>
@@ -94,7 +156,7 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
               })}
             </ul>
           </nav>
-          {aside}
+          {aside && <div className="account-side__help">{aside}</div>}
         </aside>
 
         <main className="account-main" id="main-content">
@@ -107,8 +169,9 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
         </main>
       </div>
 
-      <nav className="account-tabbar" aria-label={navLabel} style={{ '--tabs': nav.length } as CSSProperties}>
+      {!hasGroups && <nav className="account-tabbar" aria-label={navLabel} style={{ '--tabs': nav.length } as CSSProperties}>
         {nav.map((item) => {
+          if ('items' in item) return null
           const isExternal = item.to.startsWith('http://') || item.to.startsWith('https://')
           return isExternal ? (
             <a key={item.to} href={item.to} className="account-tabbar__link" target="_blank" rel="noreferrer">
@@ -122,7 +185,7 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
             </NavLink>
           )
         })}
-      </nav>
+      </nav>}
     </div>
   )
 }

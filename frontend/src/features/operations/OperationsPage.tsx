@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BarChart, DonutChart, LineChart } from '@/components/ui/DashboardCharts'
 import { StatusChip } from '@/components/ui/StatusChip'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { readOperationsSection, type OperationsSection } from '@/config/site'
 import {
   fetchOperationsState,
   createOperationsCase,
@@ -67,21 +68,15 @@ import {
 import { createInitialOperationsState, loadOperationsState, OPERATIONS_STORAGE_KEY, saveOperationsState } from './store'
 import './operations.css'
 
-type Section = 'dashboard' | 'cases' | 'policies' | 'exhumations' | 'tokens' | 'catalogue' | 'wallet' | 'finance' | 'reports' | 'audit'
 type CaseTab = 'overview' | 'checklist' | 'timeline' | 'documents' | 'transport' | 'finance' | 'wallet' | 'activity' | 'whatsapp'
-
-const sectionTitles: Record<Section, string> = {
-  dashboard: 'Operations dashboard',
-  cases: 'Funeral cases',
-  policies: 'Policy applications',
-  exhumations: 'Exhumations',
-  tokens: 'Kuwana token charges',
-  catalogue: 'Services & products',
-  wallet: 'Chema Wallet',
-  finance: 'Quotations & payments',
-  reports: 'Reports',
-  audit: 'Audit log',
+type CaseFilter = {
+  type: CaseType | 'all'
+  status: CaseStatus | 'all'
+  branch: string
+  query: string
 }
+type CaseNavigation = { caseId: string; tab: CaseTab }
+
 const caseStatusLabels = Object.fromEntries(CASE_STATUSES.map(({ value, label }) => [value, label])) as Record<CaseStatus, string>
 const policyStatusLabels = Object.fromEntries(POLICY_STATUSES.map(({ value, label }) => [value, label])) as Record<PolicyStatus, string>
 
@@ -128,7 +123,12 @@ function amountValue(raw: string): number | undefined {
 function OperationsPage() {
   const { user } = useAuth()
   const actor = user?.name || user?.phone || 'Admin'
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const section = readOperationsSection(searchParams)
+  const caseNavigation = location.state as CaseNavigation | null
+  const typeParam = searchParams.get('type')
+  const caseType = typeParam === 'cash-walk-in' || typeParam === 'policy-covered' ? typeParam : 'all'
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const [loaded] = useState(() => {
     try {
@@ -143,26 +143,13 @@ function OperationsPage() {
   const [state, setState] = useState(loaded.state)
   const stateRef = useRef(loaded.state)
   const [storageError, setStorageError] = useState(loaded.error)
-  const [section, setSection] = useState<Section>('dashboard')
-  const [selectedCaseId, setSelectedCaseId] = useState('')
-  const [caseTab, setCaseTab] = useState<CaseTab>('overview')
-  const [caseFilter, setCaseFilter] = useState<{ type: CaseType | 'all'; status: CaseStatus | 'all'; branch: string; query: string }>({
-    type: 'all',
+  const [caseListFilters, setCaseListFilters] = useState<Omit<CaseFilter, 'type'>>({
     status: 'all',
     branch: 'all',
     query: '',
   })
 
-  useEffect(() => {
-    const sec = searchParams.get('section') as Section | null
-    if (sec && Object.keys(sectionTitles).includes(sec)) {
-      setSection(sec)
-    }
-    const type = searchParams.get('type')
-    if (type === 'cash-walk-in' || type === 'policy-covered') {
-      setCaseFilter((current) => ({ ...current, type }))
-    }
-  }, [searchParams])
+  const caseFilter = useMemo<CaseFilter>(() => ({ ...caseListFilters, type: caseType }), [caseListFilters, caseType])
 
   useEffect(() => {
     let mounted = true
@@ -274,7 +261,7 @@ function OperationsPage() {
     return () => window.removeEventListener('storage', refreshFromOtherTab)
   }, [])
 
-  const selectedCase = state.cases.find((item) => item.id === selectedCaseId)
+  const selectedCase = caseNavigation && state.cases.find((item) => item.id === caseNavigation.caseId)
   const branches = [...new Set(state.cases.map((item) => item.branch).filter(Boolean))]
 
   const commit = (next: (current: OperationsState) => OperationsState, action: string, entity: string, summary: string) => {
@@ -322,11 +309,22 @@ function OperationsPage() {
     })
   }
 
-  const selectCase = (id: string, tab: CaseTab = 'overview') => {
-    setSelectedCaseId(id)
-    setCaseTab(tab)
-    setSection('cases')
+  const openSection = (nextSection: OperationsSection) => {
+    setSearchParams(nextSection === 'dashboard' ? {} : { section: nextSection })
   }
+
+  const openCases = (type = caseType, detail?: CaseNavigation) => {
+    const search = new URLSearchParams({ section: 'cases' })
+    if (type !== 'all') search.set('type', type)
+    setSearchParams(search, { state: detail ?? null })
+  }
+
+  const updateCaseFilter = ({ type, ...filters }: Partial<CaseFilter>) => {
+    setCaseListFilters((current) => ({ ...current, ...filters }))
+    if (section !== 'cases' || (type !== undefined && type !== caseType)) openCases(type)
+  }
+
+  const selectCase = (id: string, tab: CaseTab = 'overview') => openCases(caseType, { caseId: id, tab })
 
   const addCase = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -403,8 +401,7 @@ function OperationsPage() {
         }),
       }).catch(() => {})
     }
-    setSelectedCaseId(caseRecord.id)
-    setCaseTab('overview')
+    selectCase(caseRecord.id)
     event.currentTarget.reset()
   }
 
@@ -506,53 +503,28 @@ function OperationsPage() {
       </div>
       {storageError && <p className="operations__error" role="alert">{storageError}</p>}
 
-      <nav className="operations__nav" aria-label="Operations modules">
-        {(Object.keys(sectionTitles) as Section[]).map((key) => (
-          <button
-            type="button"
-            className={`operations__nav-item${section === key ? ' is-active' : ''}`}
-            key={key}
-            aria-current={section === key ? 'page' : undefined}
-            onClick={() => {
-              setSection(key)
-              if (key !== 'cases') setSelectedCaseId('')
-            }}
-          >
-            {sectionTitles[key]}
-          </button>
-        ))}
-      </nav>
-
       {section === 'dashboard' && (
         <Dashboard
           state={state}
           branches={branches}
           today={today}
-          onFilter={(filter) => {
-            setCaseFilter((current) => ({ ...current, ...filter }))
-            setSelectedCaseId('')
-            setSection('cases')
-          }}
+          onFilter={updateCaseFilter}
           onOpenCase={selectCase}
-          onSection={(nextSection) => {
-            setSelectedCaseId('')
-            setSection(nextSection)
-          }}
+          onSection={openSection}
         />
       )}
 
       {section === 'cases' && (
-        selectedCase ? (
+        selectedCase && caseNavigation ? (
           <CaseWorkspace
-            key={selectedCase.id}
+            key={location.key}
             item={selectedCase}
             state={state}
             actor={actor}
-            onBack={() => setSelectedCaseId('')}
-            tab={caseTab}
-            setTab={setCaseTab}
+            onBack={() => openCases()}
+            initialTab={caseNavigation.tab}
             changeCase={changeCase}
-            onSection={setSection}
+            onSection={openSection}
           />
         ) : (
           <CaseList
@@ -560,7 +532,7 @@ function OperationsPage() {
             filter={caseFilter}
             branches={branches}
             policies={state.policies}
-            onFilter={setCaseFilter}
+            onFilter={updateCaseFilter}
             onOpen={selectCase}
             onCreate={addCase}
           />
@@ -679,9 +651,9 @@ function Dashboard({
   state: OperationsState
   branches: string[]
   today: string
-  onFilter: (filter: Partial<{ type: CaseType | 'all'; status: CaseStatus | 'all'; branch: string }>) => void
+  onFilter: (filter: Partial<CaseFilter>) => void
   onOpenCase: (id: string, tab?: CaseTab) => void
-  onSection: (section: Section) => void
+  onSection: (section: OperationsSection) => void
 }) {
   const [filters, setFilters] = useState({
     branch: 'all',
@@ -860,10 +832,10 @@ function CaseList({
   onCreate,
 }: {
   cases: FuneralCase[]
-  filter: { type: CaseType | 'all'; status: CaseStatus | 'all'; branch: string; query: string }
+  filter: CaseFilter
   branches: string[]
   policies: PolicyApplication[]
-  onFilter: (next: (current: { type: CaseType | 'all'; status: CaseStatus | 'all'; branch: string; query: string }) => { type: CaseType | 'all'; status: CaseStatus | 'all'; branch: string; query: string }) => void
+  onFilter: (filter: Partial<CaseFilter>) => void
   onOpen: (id: string, tab?: CaseTab) => void
   onCreate: (event: FormEvent<HTMLFormElement>) => void
 }) {
@@ -873,10 +845,10 @@ function CaseList({
       <div className="operations__heading">
         <div><h2>Funeral cases</h2><p className="muted">{cases.length} matching case{cases.length === 1 ? '' : 's'} · data is local to this browser.</p></div>
         <div className="operations__filters">
-          <label className="field"><span className="field__label">Search</span><input className="input" type="search" value={filter.query} placeholder="Reference, customer or deceased" onChange={(event) => onFilter((current) => ({ ...current, query: event.target.value }))} /></label>
-          <label className="field"><span className="field__label">Type</span><select className="select" value={filter.type} onChange={(event) => onFilter((current) => ({ ...current, type: event.target.value as CaseType | 'all' }))}><option value="all">All types</option><option value="policy-covered">Policy-covered</option><option value="cash-walk-in">Cash walk-in</option></select></label>
-          <label className="field"><span className="field__label">Status</span><select className="select" value={filter.status} onChange={(event) => onFilter((current) => ({ ...current, status: event.target.value as CaseStatus | 'all' }))}><option value="all">All statuses</option>{CASE_STATUSES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
-          <label className="field"><span className="field__label">Branch</span><select className="select" value={filter.branch} onChange={(event) => onFilter((current) => ({ ...current, branch: event.target.value }))}><option value="all">All branches</option>{branches.map((entry) => <option key={entry}>{entry}</option>)}</select></label>
+          <label className="field"><span className="field__label">Search</span><input className="input" type="search" value={filter.query} placeholder="Reference, customer or deceased" onChange={(event) => onFilter({ query: event.target.value })} /></label>
+          <label className="field"><span className="field__label">Type</span><select className="select" value={filter.type} onChange={(event) => onFilter({ type: event.target.value as CaseFilter['type'] })}><option value="all">All types</option><option value="policy-covered">Policy-covered</option><option value="cash-walk-in">Cash walk-ins</option></select></label>
+          <label className="field"><span className="field__label">Status</span><select className="select" value={filter.status} onChange={(event) => onFilter({ status: event.target.value as CaseFilter['status'] })}><option value="all">All statuses</option>{CASE_STATUSES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
+          <label className="field"><span className="field__label">Branch</span><select className="select" value={filter.branch} onChange={(event) => onFilter({ branch: event.target.value })}><option value="all">All branches</option>{branches.map((entry) => <option key={entry}>{entry}</option>)}</select></label>
         </div>
       </div>
 
@@ -927,8 +899,7 @@ function CaseWorkspace({
   state,
   actor,
   onBack,
-  tab,
-  setTab,
+  initialTab,
   changeCase,
   onSection,
 }: {
@@ -936,11 +907,11 @@ function CaseWorkspace({
   state: OperationsState
   actor: string
   onBack: () => void
-  tab: CaseTab
-  setTab: (tab: CaseTab) => void
+  initialTab: CaseTab
   changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void
-  onSection: (section: Section) => void
+  onSection: (section: OperationsSection) => void
 }) {
+  const [tab, setTab] = useState(initialTab)
   const tabs: { value: CaseTab; label: string }[] = [
     { value: 'overview', label: 'Overview' },
     { value: 'checklist', label: 'Checklist & services' },
@@ -1230,7 +1201,7 @@ function CaseWhatsAppTab({ item }: { item: FuneralCase }) {
   )
 }
 
-function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCase; onTab: (tab: CaseTab) => void; onSection: (section: Section) => void; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCase; onTab: (tab: CaseTab) => void; onSection: (section: OperationsSection) => void; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
   const completedTasks = item.checklist.filter((task) => task.status === 'completed').length
   const verifiedDocs = item.documents.filter((document) => document.status === 'verified').length
   const openStages = item.stages.filter((stage) => stage.status !== 'completed' && stage.status !== 'cancelled')
