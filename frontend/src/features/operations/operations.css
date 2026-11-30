@@ -136,6 +136,7 @@
   .operations__summary { padding: var(--space-5); color: var(--color-heading); font-weight: 700; cursor: pointer; }
   .operations__form { display: grid; gap: var(--space-4); padding: 0 var(--space-5) var(--space-5); }
   .operations__form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+  .operations__case-fields { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
   .operations__form-grid--tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .operations__form-wide { grid-column: 1 / -1; }
   .operations__form-row { display: flex; align-items: flex-end; gap: var(--space-4); }

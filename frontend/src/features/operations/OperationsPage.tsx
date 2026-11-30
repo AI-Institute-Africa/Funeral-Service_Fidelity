@@ -3,6 +3,8 @@ import { BarChart, DonutChart, LineChart } from '@/components/ui/DashboardCharts
 import { StatusChip } from '@/components/ui/StatusChip'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { readOperationsSection, type OperationsSection } from '@/config/site'
+import { ApiError, getErrorMessage } from '@/lib/api-error'
+import { env } from '@/lib/env'
 import {
   fetchOperationsState,
   createOperationsCase,
@@ -131,6 +133,10 @@ function OperationsPage() {
   const caseType = typeParam === 'cash-walk-in' || typeParam === 'policy-covered' ? typeParam : 'all'
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const [loaded] = useState(() => {
+    if (!env.useMock) {
+      const state: OperationsState = { version: 2, cases: [], policies: [], catalogue: [], exhumations: [], tokenCharges: [], audit: [] }
+      return { state, error: '' }
+    }
     try {
       return { state: loadOperationsState(), error: '' }
     } catch (error) {
@@ -143,6 +149,12 @@ function OperationsPage() {
   const [state, setState] = useState(loaded.state)
   const stateRef = useRef(loaded.state)
   const [storageError, setStorageError] = useState(loaded.error)
+  const [serverLoad, setServerLoad] = useState<'loading' | 'ready' | 'unavailable'>(env.useMock ? 'ready' : 'loading')
+  const [savingCase, setSavingCase] = useState(false)
+  const caseSaveInFlight = useRef(false)
+  const caseRequestId = useRef<string | null>(null)
+  const [caseSaveError, setCaseSaveError] = useState('')
+  const [confirmedCaseId, setConfirmedCaseId] = useState<string | null>(null)
   const [caseListFilters, setCaseListFilters] = useState<Omit<CaseFilter, 'type'>>({
     status: 'all',
     branch: 'all',
@@ -152,93 +164,91 @@ function OperationsPage() {
   const caseFilter = useMemo<CaseFilter>(() => ({ ...caseListFilters, type: caseType }), [caseListFilters, caseType])
 
   useEffect(() => {
+    if (env.useMock) return
     let mounted = true
     fetchOperationsState()
       .then((remoteState) => {
         if (!mounted) return
         setState(remoteState)
         stateRef.current = remoteState
-        saveOperationsState(remoteState)
-        setStorageError('')
+        setServerLoad('ready')
         void getAdminFuneralCases().then((reported) => {
           if (!mounted || !reported.length) return
-          setState((current) => {
-            const existingRefs = new Set(current.cases.map((item) => item.reference))
-            const additions: FuneralCase[] = reported
-              .filter((fc) => !existingRefs.has(fc.reference))
-              .map((fc) => ({
-                id: fc.id,
-                reference: fc.reference,
-                type: fc.caseType === 'WALK_IN_COVERAGE' ? 'cash-walk-in' : 'policy-covered',
-                customerName: fc.reporterName,
-                phone: fc.contactPhone,
-                deceasedName: fc.deceasedName || fc.reporterName,
-                dateOfDeath: fc.dateOfDeath || '',
-                serviceLocation: fc.serviceLocation || '',
-                branch: fc.serviceLocation || 'Harare',
-                funeralAt: fc.funeralAt || undefined,
-                funeralLocation: fc.funeralLocation || '',
-                coordinator: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
-                priority: 'standard',
-                priorityReason: '',
-                status: 'new',
-                policyReference: fc.policyNumber || undefined,
-                intakeChannel: 'online',
-                postMortem: 'pending',
-                stages: createCaseStages(),
-                checklist: fc.requestedServices.map((svc, idx) => ({
-                  id: `chk-${fc.id}-${idx}`,
-                  name: svc,
-                  category: 'Requested service',
-                  quantity: 1,
-                  status: 'requested',
-                  owner: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
-                  assignedTo: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
-                  notes: 'Submitted via funeral intake form',
-                  createdAt: fc.createdAt,
-                  steps: createDefaultTaskSteps(svc),
-                  logbook: [],
-                })),
-                documents: [
-                  {
-                    id: `doc-${fc.id}-burial`,
-                    type: 'burial-order',
-                    name: 'Burial Order',
-                    required: true,
-                    status: fc.documents?.some((d) => d.type === 'BURIAL_ORDER') ? 'received' : 'missing',
-                    receivedBy: fc.documents?.some((d) => d.type === 'BURIAL_ORDER') ? fc.reporterName : '',
-                    verifiedBy: '',
-                    notes: fc.documents?.find((d) => d.type === 'BURIAL_ORDER')?.fileName || 'Awaiting client upload',
-                  },
-                  {
-                    id: `doc-${fc.id}-police`,
-                    type: 'police-clearance',
-                    name: 'Police Clearance',
-                    required: true,
-                    status: fc.documents?.some((d) => d.type === 'POLICE_CLEARANCE') ? 'received' : 'missing',
-                    receivedBy: fc.documents?.some((d) => d.type === 'POLICE_CLEARANCE') ? fc.reporterName : '',
-                    verifiedBy: '',
-                    notes: fc.documents?.find((d) => d.type === 'POLICE_CLEARANCE')?.fileName || 'Awaiting client upload',
-                  },
-                ],
-                movements: [],
-                quotes: [],
-                payments: [],
-                contributions: [],
+          const current = stateRef.current
+          const existingRefs = new Set(current.cases.map((item) => item.reference))
+          const additions: FuneralCase[] = reported
+            .filter((fc) => !existingRefs.has(fc.reference))
+            .map((fc) => ({
+              id: fc.id,
+              reference: fc.reference,
+              type: fc.caseType === 'WALK_IN_COVERAGE' ? 'cash-walk-in' : 'policy-covered',
+              customerName: fc.reporterName,
+              phone: fc.contactPhone,
+              deceasedName: fc.deceasedName || fc.reporterName,
+              dateOfDeath: fc.dateOfDeath || '',
+              serviceLocation: fc.serviceLocation || '',
+              branch: fc.serviceLocation || 'Harare',
+              funeralAt: fc.funeralAt || undefined,
+              funeralLocation: fc.funeralLocation || '',
+              coordinator: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
+              priority: 'standard',
+              priorityReason: '',
+              status: 'new',
+              policyReference: fc.policyNumber || undefined,
+              intakeChannel: 'online',
+              postMortem: 'pending',
+              stages: createCaseStages(),
+              checklist: fc.requestedServices.map((svc, idx) => ({
+                id: `chk-${fc.id}-${idx}`,
+                name: svc,
+                category: 'Requested service',
+                quantity: 1,
+                status: 'requested',
+                owner: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
+                assignedTo: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
+                notes: 'Submitted via funeral intake form',
                 createdAt: fc.createdAt,
-                updatedAt: fc.createdAt,
-                demo: false,
-              }))
-            if (!additions.length) return current
-            const merged = { ...current, cases: [...additions, ...current.cases] }
-            stateRef.current = merged
-            saveOperationsState(merged)
-            return merged
-          })
+                steps: createDefaultTaskSteps(svc),
+                logbook: [],
+              })),
+              documents: [
+                {
+                  id: `doc-${fc.id}-burial`,
+                  type: 'burial-order',
+                  name: 'Burial Order',
+                  required: true,
+                  status: fc.documents?.some((d) => d.type === 'BURIAL_ORDER') ? 'received' : 'missing',
+                  receivedBy: fc.documents?.some((d) => d.type === 'BURIAL_ORDER') ? fc.reporterName : '',
+                  verifiedBy: '',
+                  notes: fc.documents?.find((d) => d.type === 'BURIAL_ORDER')?.fileName || 'Awaiting client upload',
+                },
+                {
+                  id: `doc-${fc.id}-police`,
+                  type: 'police-clearance',
+                  name: 'Police Clearance',
+                  required: true,
+                  status: fc.documents?.some((d) => d.type === 'POLICE_CLEARANCE') ? 'received' : 'missing',
+                  receivedBy: fc.documents?.some((d) => d.type === 'POLICE_CLEARANCE') ? fc.reporterName : '',
+                  verifiedBy: '',
+                  notes: fc.documents?.find((d) => d.type === 'POLICE_CLEARANCE')?.fileName || 'Awaiting client upload',
+                },
+              ],
+              movements: [],
+              quotes: [],
+              payments: [],
+              contributions: [],
+              createdAt: fc.createdAt,
+              updatedAt: fc.createdAt,
+              demo: false,
+            }))
+          if (!additions.length) return
+          const merged = { ...current, cases: [...additions, ...current.cases] }
+          stateRef.current = merged
+          setState(merged)
         }).catch(() => {})
       })
-      .catch((err) => {
-        console.warn('API operations state load (using cached data):', err)
+      .catch(() => {
+        if (mounted) setServerLoad('unavailable')
       })
     return () => {
       mounted = false
@@ -246,6 +256,7 @@ function OperationsPage() {
   }, [])
 
   useEffect(() => {
+    if (!env.useMock) return
     const refreshFromOtherTab = (event: StorageEvent) => {
       if (event.key !== OPERATIONS_STORAGE_KEY) return
       try {
@@ -266,11 +277,11 @@ function OperationsPage() {
 
   const commit = (next: (current: OperationsState) => OperationsState, action: string, entity: string, summary: string) => {
     const updated = audit(next(stateRef.current), actor, action, entity, summary)
+    if (env.useMock) saveOperationsState(updated)
     stateRef.current = updated
-    saveOperationsState(updated)
     setStorageError('')
     setState(updated)
-    void createAuditEntry({ actor, action, entity, summary, demo: false }).catch(() => {})
+    if (!env.useMock) void createAuditEntry({ actor, action, entity, summary, demo: false }).catch(() => {})
   }
 
   const changeCase = (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => {
@@ -286,6 +297,7 @@ function OperationsPage() {
       currentCase.reference ?? id,
       summary,
     )
+    if (env.useMock) return
     void updateOperationsCase(id, { ...updatedCase, auditAction: action, auditSummary: summary }).catch((err) => {
       console.warn('Server case update failed:', err)
     })
@@ -326,9 +338,12 @@ function OperationsPage() {
 
   const selectCase = (id: string, tab: CaseTab = 'overview') => openCases(caseType, { caseId: id, tab })
 
-  const addCase = (event: FormEvent<HTMLFormElement>) => {
+  const addCase = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    if (caseSaveInFlight.current || serverLoad === 'loading') return
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    setCaseSaveError('')
     const type = String(form.get('type')) as CaseType
     const customerName = String(form.get('customerName') ?? '').trim()
     const phone = String(form.get('phone') ?? '').trim()
@@ -346,7 +361,7 @@ function OperationsPage() {
       window.alert('A policy-covered case must link to an active sample application or a known sample policy number. Fidelity must verify eligibility before confirming cover.')
       return
     }
-    const existing = state.cases
+    const existing = stateRef.current.cases
     const duplicate = existing.find(
       (item) =>
         (phone && item.phone.toLowerCase() === phone.toLowerCase()) ||
@@ -355,9 +370,9 @@ function OperationsPage() {
     if (duplicate && !window.confirm(`Possible duplicate: ${duplicate.reference} has a matching phone or deceased name/date. Create a separate case anyway?`)) return
 
     const prefix = type === 'cash-walk-in' ? 'CASE-CASH' : 'CASE-POLICY'
-    const caseRecord: FuneralCase = {
-      id: newId('case'),
-      reference: makeReference(prefix, existing.map((item) => item.reference)),
+    caseRequestId.current ??= newId('case')
+    const draft: Omit<FuneralCase, 'reference'> = {
+      id: caseRequestId.current,
       type,
       customerName,
       phone,
@@ -383,26 +398,42 @@ function OperationsPage() {
       contributions: [],
       createdAt: nowIso(),
       updatedAt: nowIso(),
-      demo: true,
+      demo: env.useMock,
     }
-    commit((current) => ({ ...current, cases: [caseRecord, ...current.cases] }), 'Created case', caseRecord.reference, `${type === 'cash-walk-in' ? 'Cash walk-in' : 'Policy-covered'} case opened.`)
-    void createOperationsCase(caseRecord).catch((err) => console.warn('Server case creation warning:', err))
-    if (caseRecord.phone) {
-      void fetch('/api/whatsapp/notify-walkin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          caseReference: caseRecord.reference,
-          deceasedName: caseRecord.deceasedName,
-          customerName: caseRecord.customerName,
-          customerPhone: caseRecord.phone,
-          coordinator: caseRecord.coordinator,
-          serviceLocation: caseRecord.serviceLocation,
-        }),
-      }).catch(() => {})
+
+    caseSaveInFlight.current = true
+    setSavingCase(true)
+    try {
+      if (env.useMock) {
+        const saved = { ...draft, reference: makeReference(prefix, existing.map((item) => item.reference)) }
+        commit((current) => ({ ...current, cases: [saved, ...current.cases] }), 'Created case', saved.reference, `${type === 'cash-walk-in' ? 'Cash walk-in' : 'Policy-covered'} case opened.`)
+      } else {
+        const saved = await createOperationsCase(draft)
+        const current = stateRef.current
+        const updated = { ...current, cases: [saved, ...current.cases.filter((item) => item.id !== saved.id)] }
+        stateRef.current = updated
+        setState(updated)
+        setConfirmedCaseId(saved.id)
+      }
+      caseRequestId.current = null
+      if (formElement.isConnected) {
+        formElement.reset()
+        selectCase(draft.id)
+      }
+    } catch (error) {
+      if (env.useMock) {
+        setCaseSaveError('The demo case could not be saved in this browser. Your details are still in the form.')
+      } else if (error instanceof ApiError && error.code === 'registration_conflict') {
+        setCaseSaveError(error.message)
+      } else if (error instanceof ApiError && error.code === 'invalid_case') {
+        setCaseSaveError(`The case was not registered. ${getErrorMessage(error)}`)
+      } else {
+        setCaseSaveError('The server did not confirm the case registration. Your details are still in the form. Retry this submission when the connection is available.')
+      }
+    } finally {
+      caseSaveInFlight.current = false
+      setSavingCase(false)
     }
-    selectCase(caseRecord.id)
-    event.currentTarget.reset()
   }
 
   const addPolicy = (event: FormEvent<HTMLFormElement>) => {
@@ -490,18 +521,21 @@ function OperationsPage() {
   return (
     <div className="page-stack operations">
       <header className="page-head reveal">
-        <p className="eyebrow">Admin operations · prototype</p>
+        <p className="eyebrow">{env.useMock ? 'Admin operations · demo' : 'Admin operations'}</p>
         <h1>Funeral operations workspace</h1>
-        <p className="muted page-head__lead">
-          Case management and operational tracking for demonstration. Records stay in this browser; this is not a production system.
-        </p>
       </header>
 
       <div className="operations__notice" role="note">
-        <strong>FIDELITY OPERATIONS WORKSPACE — ACTIVE SERVER PERSISTENCE</strong>
+        <strong>{env.useMock ? 'Demo records' : 'Case registration'}</strong>
+        <span>{env.useMock
+          ? 'Cases registered here are saved in this browser for practice.'
+          : 'New cases appear in the shared workspace after the server confirms the save.'}</span>
         <span>Policy, pricing, payment, eligibility and wallet rules are not configured. No payment is processed and no policy is issued here.</span>
       </div>
       {storageError && <p className="operations__error" role="alert">{storageError}</p>}
+      {serverLoad === 'loading' && <p role="status">Loading shared operations records…</p>}
+      {serverLoad === 'unavailable' && <p className="operations__error" role="alert">The shared operations list could not be loaded. Refresh the page when the connection is available.</p>}
+      {selectedCase && selectedCase.id === confirmedCaseId && <p role="status">Case {selectedCase.reference} was saved to the shared workspace.</p>}
 
       {section === 'dashboard' && (
         <Dashboard
@@ -535,6 +569,9 @@ function OperationsPage() {
             onFilter={updateCaseFilter}
             onOpen={selectCase}
             onCreate={addCase}
+            saving={savingCase}
+            serverLoad={serverLoad}
+            saveError={caseSaveError}
           />
         )
       )}
@@ -830,6 +867,9 @@ function CaseList({
   onFilter,
   onOpen,
   onCreate,
+  saving,
+  serverLoad,
+  saveError,
 }: {
   cases: FuneralCase[]
   filter: CaseFilter
@@ -837,13 +877,16 @@ function CaseList({
   policies: PolicyApplication[]
   onFilter: (filter: Partial<CaseFilter>) => void
   onOpen: (id: string, tab?: CaseTab) => void
-  onCreate: (event: FormEvent<HTMLFormElement>) => void
+  onCreate: (event: FormEvent<HTMLFormElement>) => Promise<void>
+  saving: boolean
+  serverLoad: 'loading' | 'ready' | 'unavailable'
+  saveError: string
 }) {
   const activePolicies = policies.filter((policy) => policy.status === 'active')
   return (
     <section className="page-stack">
       <div className="operations__heading">
-        <div><h2>Funeral cases</h2><p className="muted">{cases.length} matching case{cases.length === 1 ? '' : 's'} · data is local to this browser.</p></div>
+        <div><h2>Funeral cases</h2>{serverLoad === 'ready' && <p className="muted">{cases.length} matching case{cases.length === 1 ? '' : 's'}</p>}</div>
         <div className="operations__filters">
           <label className="field"><span className="field__label">Search</span><input className="input" type="search" value={filter.query} placeholder="Reference, customer or deceased" onChange={(event) => onFilter({ query: event.target.value })} /></label>
           <label className="field"><span className="field__label">Type</span><select className="select" value={filter.type} onChange={(event) => onFilter({ type: event.target.value as CaseFilter['type'] })}><option value="all">All types</option><option value="policy-covered">Policy-covered</option><option value="cash-walk-in">Cash walk-ins</option></select></label>
@@ -854,8 +897,8 @@ function CaseList({
 
       <details className="card operations__form-panel">
         <summary className="operations__summary">Register a funeral case</summary>
-        <form className="operations__form" onSubmit={onCreate}>
-          <div className="operations__form-grid">
+        <form className="operations__form" onSubmit={onCreate} aria-busy={saving}>
+          <fieldset className="operations__form-grid operations__case-fields" disabled={saving}>
             <label className="field"><span className="field__label">Intake path</span><select className="select" name="type" required><option value="cash-walk-in">Cash funeral / walk-in</option><option value="policy-covered">Policy-covered</option></select></label>
             <label className="field"><span className="field__label">Customer / contact name</span><input className="input" name="customerName" required /></label>
             <label className="field"><span className="field__label">Phone</span><input className="input" name="phone" type="tel" required /></label>
@@ -863,13 +906,14 @@ function CaseList({
             <label className="field"><span className="field__label">Date of death</span><input className="input" name="dateOfDeath" type="date" required /></label>
             <label className="field"><span className="field__label">Service location</span><input className="input" name="serviceLocation" required /></label>
             <label className="field"><span className="field__label">Branch / area</span><input className="input" name="branch" required /></label>
-            <label className="field"><span className="field__label">Coordinator / team (Auto-notified)</span><select className="select" name="coordinator"><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
+            <label className="field"><span className="field__label">Coordinator / team</span><select className="select" name="coordinator"><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
             <label className="field"><span className="field__label">Burial expected date</span><input className="input" name="funeralAt" type="date" /></label>
             <label className="field"><span className="field__label">Funeral location</span><input className="input" name="funeralLocation" /></label>
             <label className="field operations__form-wide"><span className="field__label">Policy reference (policy-covered only)</span><select className="select" name="policyReference" defaultValue=""><option value="">Select a sample policy</option><optgroup label="Active applications">{activePolicies.map((policy) => <option key={policy.id} value={policy.reference}>{policy.reference} · {policy.customerName}</option>)}</optgroup><optgroup label="Existing sample policies">{policyRecords.map(({ policy }) => <option key={policy.number} value={policy.number}>{policy.number} · {policy.holderName} · {policy.status}</option>)}</optgroup></select></label>
-          </div>
+          </fieldset>
           <p className="muted">A walk-in case does not need a policy. Duplicate matches will be shown before a second record is created. No eligibility or service price is inferred.</p>
-          <button type="submit" className="btn btn--primary">Create local demo case</button>
+          {saveError && <p className="operations__error" role="alert">{saveError}</p>}
+          <button type="submit" className="btn btn--primary" disabled={saving || serverLoad === 'loading'}>{saving ? 'Saving case…' : env.useMock ? 'Create demo case' : 'Register case'}</button>
         </form>
       </details>
 
@@ -889,7 +933,7 @@ function CaseList({
             ))}</tbody>
           </table>
         </div>
-      ) : <EmptyState title="No cases match these filters" detail="Clear a filter or register a new cash walk-in or policy-covered case." />}
+      ) : serverLoad === 'ready' && <EmptyState title="No cases match these filters" detail="Clear a filter or register a new cash walk-in or policy-covered case." />}
     </section>
   )
 }

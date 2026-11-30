@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { listFallbackUsers, findFallbackUserById } from '../lib/fallbackUsers'
 import {
@@ -493,7 +494,7 @@ export function createOperationsRouter(): Router {
   router.use(requireAdminSession)
 
   // GET /api/admin/operations/state
-  router.get('/operations/state', async (_req, res, next) => {
+  router.get('/operations/state', async (_req, res) => {
     try {
       await seedInitialOperationsData()
       await syncCustomerCases()
@@ -539,59 +540,88 @@ export function createOperationsRouter(): Router {
           at: a.at.toISOString(),
         })),
       })
-    } catch (error) {
-      res.json(inMemoryOperationsStore)
+    } catch {
+      res.status(503).json({ code: 'operations_unavailable', message: 'Shared operations records are currently unavailable.' })
     }
   })
 
   // POST /api/admin/operations/cases
-  router.post('/operations/cases', async (req, res, next) => {
+  router.post('/operations/cases', async (req, res) => {
+    const body = req.body ?? {}
+    const id = body.id || `case-${randomUUID()}`
+    const caseType = body.caseType ?? body.type ?? 'cash-walk-in'
+    const intake = {
+      caseType,
+      customerName: body.customerName,
+      phone: body.phone ?? '',
+      deceasedName: body.deceasedName,
+      dateOfDeath: body.dateOfDeath,
+      serviceLocation: body.serviceLocation,
+      branch: body.branch || 'Harare',
+      funeralAt: body.funeralAt || null,
+      funeralLocation: body.funeralLocation || '',
+      coordinator: body.coordinator || '',
+      policyReference: body.policyReference || null,
+    }
+    if (
+      typeof id !== 'string' ||
+      (body.reference != null && typeof body.reference !== 'string') ||
+      (caseType !== 'cash-walk-in' && caseType !== 'policy-covered') ||
+      Object.values(intake).some((value) => value !== null && typeof value !== 'string') ||
+      [intake.customerName, intake.deceasedName, intake.dateOfDeath, intake.serviceLocation].some((value) => typeof value !== 'string' || !value.trim())
+    ) {
+      res.status(422).json({ code: 'invalid_case', message: 'Check the required case details and try again.' })
+      return
+    }
+    const matchesIntake = (saved: typeof intake) =>
+      Object.entries(intake).every(([field, value]) => saved[field as keyof typeof intake] === value)
+
     try {
-      const body = req.body
       const actor = req.sessionUser?.phoneNumber || 'Admin'
-      const id = body.id || `case-${randomUUID()}`
+      const existing = await prisma.operationCase.findUnique({ where: { id } })
+      if (existing) {
+        if (!matchesIntake(existing)) {
+          res.status(409).json({ code: 'registration_conflict', message: 'A case was already saved for this registration with different details. Open the existing case before making changes.' })
+          return
+        }
+        res.json(existing)
+        return
+      }
 
-      const created = await prisma.operationCase.create({
-        data: {
-          id,
-          reference: body.reference,
-          caseType: body.caseType || 'cash-walk-in',
-          customerName: body.customerName,
-          phone: body.phone,
-          deceasedName: body.deceasedName,
-          dateOfDeath: body.dateOfDeath,
-          serviceLocation: body.serviceLocation,
-          branch: body.branch || 'Harare',
-          funeralAt: body.funeralAt || null,
-          funeralLocation: body.funeralLocation || '',
-          coordinator: body.coordinator || '',
-          priority: body.priority || 'standard',
-          priorityReason: body.priorityReason || '',
-          status: body.status || 'new',
-          policyReference: body.policyReference || null,
-          intakeChannel: body.intakeChannel || 'staff',
-          postMortem: body.postMortem || 'pending',
-          stages: body.stages || createCaseStages(),
-          checklist: body.checklist || [],
-          documents: body.documents || [],
-          movements: body.movements || [],
-          quotes: body.quotes || [],
-          payments: body.payments || [],
-          contributions: body.contributions || [],
-          walletGoal: body.walletGoal || null,
-          demo: Boolean(body.demo),
-        },
-      })
-
-      await prisma.operationAuditEntry.create({
-        data: {
-          id: `audit-${randomUUID()}`,
-          actor,
-          action: 'Created case',
-          entity: created.reference,
-          summary: `${created.caseType === 'cash-walk-in' ? 'Cash walk-in' : 'Policy-covered'} case opened.`,
-          demo: created.demo,
-        },
+      const prefix = caseType === 'cash-walk-in' ? 'CASE-CASH' : 'CASE-POLICY'
+      const created = await prisma.$transaction(async (tx) => {
+        const saved = await tx.operationCase.create({
+          data: {
+            ...intake,
+            id,
+            reference: body.reference || `${prefix}-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
+            priority: body.priority || 'standard',
+            priorityReason: body.priorityReason || '',
+            status: body.status || 'new',
+            intakeChannel: body.intakeChannel || 'staff',
+            postMortem: body.postMortem || 'pending',
+            stages: body.stages || createCaseStages(),
+            checklist: body.checklist || [],
+            documents: body.documents || [],
+            movements: body.movements || [],
+            quotes: body.quotes || [],
+            payments: body.payments || [],
+            contributions: body.contributions || [],
+            walletGoal: body.walletGoal || Prisma.DbNull,
+            demo: Boolean(body.demo),
+          },
+        })
+        await tx.operationAuditEntry.create({
+          data: {
+            id: `audit-${randomUUID()}`,
+            actor,
+            action: 'Created case',
+            entity: saved.reference,
+            summary: `${saved.caseType === 'cash-walk-in' ? 'Cash walk-in' : 'Policy-covered'} case opened.`,
+            demo: saved.demo,
+          },
+        })
+        return saved
       })
 
       // Automatic Multi-channel notifications for walk-in / new request
@@ -631,59 +661,19 @@ export function createOperationsRouter(): Router {
       }
 
       res.status(201).json(created)
-    } catch {
-      const body = req.body
-      const now = new Date().toISOString()
-      const created = {
-        id: body.id || `case-${randomUUID()}`,
-        reference: body.reference || `CASE-${Math.floor(1000 + Math.random() * 9000)}`,
-        caseType: body.caseType || 'cash-walk-in',
-        customerName: body.customerName || 'Walk-in Customer',
-        phone: body.phone || '',
-        deceasedName: body.deceasedName || 'Not specified',
-        dateOfDeath: body.dateOfDeath || now.slice(0, 10),
-        serviceLocation: body.serviceLocation || 'Harare',
-        branch: body.branch || 'Harare',
-        funeralAt: body.funeralAt || null,
-        funeralLocation: body.funeralLocation || '',
-        coordinator: body.coordinator || '',
-        priority: body.priority || 'standard',
-        priorityReason: body.priorityReason || '',
-        status: body.status || 'new',
-        policyReference: body.policyReference || null,
-        intakeChannel: body.intakeChannel || 'staff',
-        postMortem: body.postMortem || 'pending',
-        stages: body.stages || createCaseStages(),
-        checklist: body.checklist || [],
-        documents: body.documents || [],
-        movements: body.movements || [],
-        quotes: body.quotes || [],
-        payments: body.payments || [],
-        contributions: body.contributions || [],
-        walletGoal: body.walletGoal || null,
-        demo: Boolean(body.demo),
-        createdAt: now,
-        updatedAt: now,
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const saved = await prisma.operationCase.findUnique({ where: { id } }).catch(() => undefined)
+        if (saved && matchesIntake(saved)) {
+          res.json(saved)
+          return
+        }
+        if (saved !== undefined) {
+          res.status(409).json({ code: 'registration_conflict', message: 'This registration conflicts with a saved case. Check the case list before trying again.' })
+          return
+        }
       }
-      inMemoryOperationsStore.cases = [created, ...(inMemoryOperationsStore.cases || [])]
-      savePersistedOpsState(inMemoryOperationsStore)
-      if (created.phone) {
-        void createWhatsAppFuneralGroup({
-          caseReference: created.reference,
-          deceasedName: created.deceasedName,
-          customerName: created.customerName,
-          familyPhone: created.phone,
-        })
-        void dispatchWorkflowNotifications({
-          event: created.caseType === 'cash-walk-in' ? 'walkin_request' : 'customer_self_request',
-          caseReference: created.reference,
-          deceasedName: created.deceasedName,
-          customer: { name: created.customerName, phone: created.phone },
-          assignedStaff: created.coordinator ? { name: created.coordinator } : undefined,
-          notes: `Funeral case logged. Service location: ${created.serviceLocation || 'Harare'}.`,
-        })
-      }
-      res.status(201).json(created)
+      res.status(503).json({ code: 'case_save_unavailable', message: 'The server could not confirm the case save. Please try again.' })
     }
   })
 

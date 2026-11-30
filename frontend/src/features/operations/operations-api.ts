@@ -1,4 +1,5 @@
 import { get, post, patch } from '@/lib/http'
+import { ApiError } from '@/lib/api-error'
 import type {
   OperationsState,
   FuneralCase,
@@ -9,12 +10,23 @@ import type {
   AuditEntry,
 } from './data'
 
-export async function fetchOperationsState(): Promise<OperationsState> {
-  return get<OperationsState>('/admin/operations/state')
+type SavedOperationCase = Omit<FuneralCase, 'type'> & { caseType: FuneralCase['type'] }
+
+function toFuneralCase({ caseType, ...saved }: SavedOperationCase): FuneralCase {
+  return { ...saved, type: caseType }
 }
 
-export async function createOperationsCase(data: Partial<FuneralCase>): Promise<FuneralCase> {
-  return post<FuneralCase>('/admin/operations/cases', data)
+export async function fetchOperationsState(): Promise<OperationsState> {
+  const state = await get<Omit<OperationsState, 'cases'> & { cases: SavedOperationCase[] }>('/admin/operations/state')
+  return { ...state, cases: state.cases.map(toFuneralCase) }
+}
+
+export async function createOperationsCase({ type, ...data }: Omit<FuneralCase, 'reference'>): Promise<FuneralCase> {
+  const saved = await post<SavedOperationCase>('/admin/operations/cases', { ...data, caseType: type })
+  if (saved?.id !== data.id || !saved.reference || saved.caseType !== type) {
+    throw new ApiError(502, 'case_save_unconfirmed', 'The server response did not confirm this registration.')
+  }
+  return toFuneralCase(saved)
 }
 
 export async function updateOperationsCase(
