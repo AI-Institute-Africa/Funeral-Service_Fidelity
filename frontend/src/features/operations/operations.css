@@ -20,6 +20,7 @@
 
   .operations__notice span { font-size: 0.93rem; }
   .operations__error { color: var(--color-danger); font-weight: 600; }
+  .operations__edit-notice { scroll-margin-top: calc(var(--header-h) + var(--space-3)); }
 
   .operations__tabs button {
     flex: 0 0 auto;

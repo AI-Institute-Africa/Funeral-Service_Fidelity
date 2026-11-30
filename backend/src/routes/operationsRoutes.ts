@@ -683,57 +683,72 @@ export function createOperationsRouter(): Router {
       const { id } = req.params
       const body = req.body
       const actor = req.sessionUser?.phoneNumber || 'Admin'
+      const auditId = typeof body.auditId === 'string' ? body.auditId : undefined
 
       const existing = await prisma.operationCase.findUnique({ where: { id } })
       if (!existing) {
         res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
         return
       }
+      if (auditId) {
+        const receipt = await prisma.operationAuditEntry.findUnique({ where: { id: auditId } })
+        if (receipt?.entity === existing.reference && receipt.action === body.auditAction && receipt.summary === body.auditSummary) {
+          res.json(existing)
+          return
+        }
+      }
+      if (body.expectedUpdatedAt && body.expectedUpdatedAt !== existing.updatedAt.toISOString()) {
+        res.status(409).json({ code: 'case_edit_conflict', message: 'This case changed since you opened it. Reload the workspace and review the latest case before editing again.' })
+        return
+      }
 
-      const updated = await prisma.operationCase.update({
-        where: { id },
-        data: {
-          reference: body.reference ?? existing.reference,
-          caseType: body.caseType ?? existing.caseType,
-          customerName: body.customerName ?? existing.customerName,
-          phone: body.phone ?? existing.phone,
-          deceasedName: body.deceasedName ?? existing.deceasedName,
-          dateOfDeath: body.dateOfDeath ?? existing.dateOfDeath,
-          serviceLocation: body.serviceLocation ?? existing.serviceLocation,
-          branch: body.branch ?? existing.branch,
-          funeralAt: body.funeralAt ?? existing.funeralAt,
-          funeralLocation: body.funeralLocation ?? existing.funeralLocation,
-          coordinator: body.coordinator ?? existing.coordinator,
-          priority: body.priority ?? existing.priority,
-          priorityReason: body.priorityReason ?? existing.priorityReason,
-          closureReason: body.closureReason ?? existing.closureReason,
-          status: body.status ?? existing.status,
-          policyReference: body.policyReference ?? existing.policyReference,
-          intakeChannel: body.intakeChannel ?? existing.intakeChannel,
-          postMortem: body.postMortem ?? existing.postMortem,
-          stages: body.stages ?? existing.stages,
-          checklist: body.checklist ?? existing.checklist,
-          documents: body.documents ?? existing.documents,
-          movements: body.movements ?? existing.movements,
-          quotes: body.quotes ?? existing.quotes,
-          payments: body.payments ?? existing.payments,
-          contributions: body.contributions ?? existing.contributions,
-          walletGoal: body.walletGoal ?? existing.walletGoal,
-        },
-      })
-
-      if (body.auditAction && body.auditSummary) {
-        await prisma.operationAuditEntry.create({
+      const updated = await prisma.$transaction(async (tx) => {
+        const saved = await tx.operationCase.update({
+          where: { id, updatedAt: existing.updatedAt },
           data: {
-            id: `audit-${randomUUID()}`,
-            actor,
-            action: body.auditAction,
-            entity: updated.reference,
-            summary: body.auditSummary,
-            demo: updated.demo,
+            reference: body.reference ?? existing.reference,
+            caseType: body.caseType ?? existing.caseType,
+            customerName: body.customerName ?? existing.customerName,
+            phone: body.phone ?? existing.phone,
+            deceasedName: body.deceasedName ?? existing.deceasedName,
+            dateOfDeath: body.dateOfDeath ?? existing.dateOfDeath,
+            serviceLocation: body.serviceLocation ?? existing.serviceLocation,
+            branch: body.branch ?? existing.branch,
+            funeralAt: body.funeralAt ?? existing.funeralAt,
+            funeralLocation: body.funeralLocation ?? existing.funeralLocation,
+            coordinator: body.coordinator ?? existing.coordinator,
+            priority: body.priority ?? existing.priority,
+            priorityReason: body.priorityReason ?? existing.priorityReason,
+            closureReason: body.closureReason ?? existing.closureReason,
+            status: body.status ?? existing.status,
+            policyReference: body.policyReference ?? existing.policyReference,
+            intakeChannel: body.intakeChannel ?? existing.intakeChannel,
+            postMortem: body.postMortem ?? existing.postMortem,
+            stages: body.stages ?? existing.stages,
+            checklist: body.checklist ?? existing.checklist,
+            documents: body.documents ?? existing.documents,
+            movements: body.movements ?? existing.movements,
+            quotes: body.quotes ?? existing.quotes,
+            payments: body.payments ?? existing.payments,
+            contributions: body.contributions ?? existing.contributions,
+            walletGoal: body.walletGoal === null ? Prisma.DbNull : body.walletGoal,
           },
         })
-      }
+
+        if (body.auditAction && body.auditSummary) {
+          await tx.operationAuditEntry.create({
+            data: {
+              id: auditId ?? `audit-${randomUUID()}`,
+              actor,
+              action: body.auditAction,
+              entity: saved.reference,
+              summary: body.auditSummary,
+              demo: saved.demo,
+            },
+          })
+        }
+        return saved
+      })
 
       // Multi-channel notification: check if coordinator changed or was newly assigned
       if (body.coordinator && body.coordinator !== existing.coordinator) {
@@ -798,41 +813,24 @@ export function createOperationsRouter(): Router {
       }
 
       res.json(updated)
-    } catch {
-      const { id } = req.params
-      const body = req.body
-      const cases = inMemoryOperationsStore.cases || []
-      const idx = cases.findIndex((c: any) => c.id === id)
-      if (idx === -1) {
-        res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2025', 'P2002'].includes(error.code)) {
+        const { auditId, auditAction, auditSummary } = req.body
+        if (typeof auditId === 'string') {
+          const replay = await Promise.all([
+            prisma.operationCase.findUnique({ where: { id: req.params.id } }),
+            prisma.operationAuditEntry.findUnique({ where: { id: auditId } }),
+          ]).catch(() => undefined)
+          const [saved, receipt] = replay ?? []
+          if (saved && receipt?.entity === saved.reference && receipt.action === auditAction && receipt.summary === auditSummary) {
+            res.json(saved)
+            return
+          }
+        }
+        res.status(409).json({ code: 'case_edit_conflict', message: 'This case changed since you opened it. Reload the workspace and review the latest case before editing again.' })
         return
       }
-      const existing = cases[idx]
-      const updated = {
-        ...existing,
-        ...body,
-        id: existing.id,
-        updatedAt: new Date().toISOString(),
-      }
-      delete (updated as any).auditAction
-      delete (updated as any).auditSummary
-      cases[idx] = updated
-      if (body.auditAction && body.auditSummary) {
-        inMemoryOperationsStore.audit = [
-          {
-            id: `audit-${randomUUID()}`,
-            at: new Date().toISOString(),
-            actor: req.sessionUser?.phoneNumber || 'Admin',
-            action: body.auditAction,
-            entity: updated.reference,
-            summary: body.auditSummary,
-            demo: Boolean(updated.demo),
-          },
-          ...(inMemoryOperationsStore.audit || []),
-        ].slice(0, 200)
-      }
-      savePersistedOpsState(inMemoryOperationsStore)
-      res.json(updated)
+      res.status(503).json({ code: 'case_edit_unavailable', message: 'The server could not confirm the case update.' })
     }
   }
   router.put('/operations/cases/:id', handleUpdateCase)

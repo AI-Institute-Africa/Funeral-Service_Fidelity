@@ -6,6 +6,7 @@ import { paths } from '@/config/routes'
 import { demoPersonas } from '@/features/auth'
 import { meQueryKey } from '@/features/auth/queries'
 import OperationsPage from '@/features/operations/OperationsPage'
+import { AccountLayout } from './AccountLayout'
 import { PortalLayout } from './PortalLayout'
 
 function renderOperations(search: string) {
@@ -50,4 +51,20 @@ describe('funeral operations navigation', () => {
     expect(page).toContain('<option value="cash-walk-in" selected="">Cash walk-ins</option>')
     expect(page).not.toContain('aria-label="Operations modules"')
   })
+})
+
+it('keeps the primary customer tabs visible and puts other destinations under More', () => {
+  const page = renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[paths.accountProfile]}>
+        <AccountLayout />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const tabs = page.match(/<nav class="account-tabbar"[\s\S]*?<\/nav>/)?.[0]
+  expect(tabs).toBeDefined()
+  expect(tabs?.match(/class="account-tabbar__link"/g)).toHaveLength(4)
+  expect(tabs).toMatch(/account-tabbar__toggle is-active" aria-expanded="false"/)
+  expect(tabs).toMatch(/account-tabbar__more[^>]*hidden=""[\s\S]*href="\/account\/profile"/)
+  expect(page).toContain('aria-label="Sign out"')
 })

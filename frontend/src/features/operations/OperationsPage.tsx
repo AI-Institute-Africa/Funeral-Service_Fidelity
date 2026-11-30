@@ -17,6 +17,7 @@ import {
   sendOperationsWhatsAppNotification,
   saveTokenCharge,
   createAuditEntry,
+  type CaseEditRequest,
 } from './operations-api'
 import { getAdminFuneralCases } from './cases-api'
 import { useAuth } from '@/features/auth'
@@ -78,6 +79,9 @@ type CaseFilter = {
   query: string
 }
 type CaseNavigation = { caseId: string; tab: CaseTab }
+type ChangeCase = (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase, afterSave?: () => void) => void
+type CaseEdit = { id: string; draft: FuneralCase; request: CaseEditRequest; afterSave?: () => void }
+type CaseEditFeedback = { id: string; state: 'saving' | 'saved' | 'failed' | 'conflict' | 'missing' }
 
 const caseStatusLabels = Object.fromEntries(CASE_STATUSES.map(({ value, label }) => [value, label])) as Record<CaseStatus, string>
 const policyStatusLabels = Object.fromEntries(POLICY_STATUSES.map(({ value, label }) => [value, label])) as Record<PolicyStatus, string>
@@ -155,6 +159,11 @@ function OperationsPage() {
   const caseRequestId = useRef<string | null>(null)
   const [caseSaveError, setCaseSaveError] = useState('')
   const [confirmedCaseId, setConfirmedCaseId] = useState<string | null>(null)
+  const [caseEditFeedback, setCaseEditFeedback] = useState<CaseEditFeedback>()
+  const caseEditNotice = useRef<HTMLDivElement>(null)
+  const pendingCaseEdit = useRef<CaseEdit | null>(null)
+  const caseEditInFlight = useRef(false)
+  const [caseReset, setCaseReset] = useState(0)
   const [caseListFilters, setCaseListFilters] = useState<Omit<CaseFilter, 'type'>>({
     status: 'all',
     branch: 'all',
@@ -162,6 +171,12 @@ function OperationsPage() {
   })
 
   const caseFilter = useMemo<CaseFilter>(() => ({ ...caseListFilters, type: caseType }), [caseListFilters, caseType])
+
+  useEffect(() => {
+    if (caseEditFeedback && ['failed', 'conflict', 'missing'].includes(caseEditFeedback.state)) {
+      caseEditNotice.current?.focus()
+    }
+  }, [caseEditFeedback])
 
   useEffect(() => {
     if (env.useMock) return
@@ -273,6 +288,7 @@ function OperationsPage() {
   }, [])
 
   const selectedCase = caseNavigation && state.cases.find((item) => item.id === caseNavigation.caseId)
+  const editedCase = caseEditFeedback && state.cases.find((item) => item.id === caseEditFeedback.id)
   const branches = [...new Set(state.cases.map((item) => item.branch).filter(Boolean))]
 
   const commit = (next: (current: OperationsState) => OperationsState, action: string, entity: string, summary: string) => {
@@ -284,23 +300,51 @@ function OperationsPage() {
     if (!env.useMock) void createAuditEntry({ actor, action, entity, summary, demo: false }).catch(() => {})
   }
 
-  const changeCase = (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => {
-    const currentCase = stateRef.current.cases.find((item) => item.id === id)
-    if (!currentCase) return
-    const updatedCase = { ...update(currentCase), updatedAt: nowIso() }
-    commit(
-      (current) => ({
-        ...current,
-        cases: current.cases.map((item) => (item.id === id ? updatedCase : item)),
-      }),
-      action,
-      currentCase.reference ?? id,
-      summary,
+  const saveCaseEdit = async (edit: CaseEdit) => {
+    if (caseEditInFlight.current) return
+    caseEditInFlight.current = true
+    pendingCaseEdit.current = edit
+    setCaseEditFeedback({ id: edit.id, state: 'saving' })
+
+    try {
+      const saved = env.useMock ? edit.draft : await updateOperationsCase(edit.id, edit.request)
+      const current = stateRef.current
+      const updated = audit({ ...current, cases: current.cases.map((item) => item.id === saved.id ? saved : item) },
+        actor, edit.request.auditAction, saved.reference, edit.request.auditSummary)
+      if (env.useMock) saveOperationsState(updated)
+      stateRef.current = updated
+      setState(updated)
+      pendingCaseEdit.current = null
+      setCaseEditFeedback({ id: edit.id, state: 'saved' })
+    } catch (error) {
+      const state = error instanceof ApiError && error.status === 409 ? 'conflict'
+        : error instanceof ApiError && error.status === 404 ? 'missing' : 'failed'
+      setCaseEditFeedback({ id: edit.id, state })
+      return
+    } finally {
+      caseEditInFlight.current = false
+    }
+
+    edit.afterSave?.()
+  }
+
+  const changeCase: ChangeCase = (id, action, summary, update, afterSave) => {
+    if (pendingCaseEdit.current) return
+    const current = stateRef.current.cases.find((item) => item.id === id)
+    if (!current) return
+    const next = update(current)
+    const changed: Partial<FuneralCase> = Object.fromEntries(
+      Object.entries(next).filter(([field, value]) => current[field as keyof FuneralCase] !== value),
     )
-    if (env.useMock) return
-    void updateOperationsCase(id, { ...updatedCase, auditAction: action, auditSummary: summary }).catch((err) => {
-      console.warn('Server case update failed:', err)
-    })
+    if (!Object.keys(changed).length) return
+    void saveCaseEdit({ id, draft: { ...next, updatedAt: nowIso() }, afterSave, request: {
+      ...changed,
+      ...('walletGoal' in changed && { walletGoal: changed.walletGoal ?? null }),
+      expectedUpdatedAt: current.updatedAt,
+      auditId: newId('audit'),
+      auditAction: action,
+      auditSummary: summary,
+    } })
   }
 
   const changePolicy = (id: string, action: string, summary: string, update: (item: PolicyApplication) => PolicyApplication) => {
@@ -536,6 +580,31 @@ function OperationsPage() {
       {serverLoad === 'loading' && <p role="status">Loading shared operations records…</p>}
       {serverLoad === 'unavailable' && <p className="operations__error" role="alert">The shared operations list could not be loaded. Refresh the page when the connection is available.</p>}
       {selectedCase && selectedCase.id === confirmedCaseId && <p role="status">Case {selectedCase.reference} was saved to the shared workspace.</p>}
+      {caseEditFeedback && (
+        <div className="operations__notice operations__edit-notice" ref={caseEditNotice} tabIndex={-1}>
+          {caseEditFeedback.state === 'saving' || caseEditFeedback.state === 'saved' ? (
+            <p role="status">{caseEditFeedback.state === 'saving' ? 'Saving case changes…' : env.useMock ? 'Case changes saved in this browser.' : 'Case changes saved.'}{editedCase && ` ${editedCase.reference}`}</p>
+          ) : (
+            <>
+              <p className="operations__error" role="alert">{caseEditFeedback.state === 'conflict'
+                ? 'This case changed in another session. Reload the workspace to review the latest record.'
+                : caseEditFeedback.state === 'missing' ? 'The server could not find this case. Reload the workspace to check its status.'
+                : env.useMock ? 'This browser could not save the case change. Retry the save or discard the change.'
+                : 'The server did not confirm this case change. Retry the save or discard the change.'}</p>
+              <div className="cluster">
+                {caseEditFeedback.state === 'failed' ? <button className="btn btn--primary btn--sm" type="button" onClick={() => {
+                  if (pendingCaseEdit.current) void saveCaseEdit(pendingCaseEdit.current)
+                }}>Retry save</button> : <button className="btn btn--primary btn--sm" type="button" onClick={() => window.location.reload()}>Reload workspace</button>}
+                {caseEditFeedback.state === 'failed' && <button className="btn btn--outline btn--sm" type="button" onClick={() => {
+                  pendingCaseEdit.current = null
+                  setCaseEditFeedback(undefined)
+                  setCaseReset((current) => current + 1)
+                }}>Discard change</button>}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {section === 'dashboard' && (
         <Dashboard
@@ -551,13 +620,14 @@ function OperationsPage() {
       {section === 'cases' && (
         selectedCase && caseNavigation ? (
           <CaseWorkspace
-            key={location.key}
+            key={`${location.key}-${caseReset}`}
             item={selectedCase}
             state={state}
             actor={actor}
             onBack={() => openCases()}
             initialTab={caseNavigation.tab}
             changeCase={changeCase}
+            editLocked={Boolean(caseEditFeedback && caseEditFeedback.state !== 'saved')}
             onSection={openSection}
           />
         ) : (
@@ -945,6 +1015,7 @@ function CaseWorkspace({
   onBack,
   initialTab,
   changeCase,
+  editLocked,
   onSection,
 }: {
   item: FuneralCase
@@ -952,7 +1023,8 @@ function CaseWorkspace({
   actor: string
   onBack: () => void
   initialTab: CaseTab
-  changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void
+  changeCase: ChangeCase
+  editLocked: boolean
   onSection: (section: OperationsSection) => void
 }) {
   const [tab, setTab] = useState(initialTab)
@@ -971,119 +1043,101 @@ function CaseWorkspace({
   return (
     <section className="page-stack">
       <button type="button" className="link-arrow operations__back" onClick={onBack}>← All cases</button>
-      <header className="operations__case-header">
-        <div>
-          <p className="eyebrow">{item.type === 'cash-walk-in' ? 'Cash funeral / walk-in' : 'Policy-covered funeral'}{item.demo ? ' · sample' : ''}</p>
-          <h2>{item.reference}</h2>
-          <p className="muted">{item.deceasedName} · Contact: {item.customerName} · {item.phone}</p>
-        </div>
-        <div className="operations__case-quick">
-          <label className="field"><span className="field__label">Case status</span><select className="select" value={item.status} onChange={(event) => {
-            const status = event.target.value as CaseStatus
-            let closureReason = item.closureReason ?? ''
-            if (status === 'closed') {
-              const blockers = caseClosureBlockers(item)
-              if (blockers.length) {
-                window.alert(`Case cannot close yet:\n• ${blockers.join('\n• ')}`)
-                return
-              }
-              closureReason = window.prompt('Enter the case closure / supervisor sign-off reason.') ?? ''
-              if (!closureReason.trim()) return
-            } else if (item.status === 'closed') {
-              closureReason = window.prompt('Enter a reason to reopen this closed case.') ?? ''
-              if (!closureReason.trim()) return
-            }
-            let reason = item.priorityReason
-            if (status === 'delayed' && !reason.trim()) {
-              reason = window.prompt('A brief reason is required to put this case on hold.') ?? ''
-              if (!reason.trim()) return
-            }
-            const closureSummary = status === 'closed' ? ` Closure sign-off: ${closureReason.trim()}.` : item.status === 'closed' ? ` Reopened: ${closureReason.trim()}.` : ''
-            changeCase(item.id, status === 'closed' ? 'Closed case' : item.status === 'closed' ? 'Reopened case' : 'Changed case status', `${caseStatusLabels[item.status]} → ${caseStatusLabels[status]}${status === 'delayed' ? `: ${reason.trim()}` : ''}.${closureSummary}`, (current) => ({ ...current, status, priorityReason: reason, closureReason: status === 'closed' ? closureReason : current.closureReason }))
-          }}>{CASE_STATUSES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
-          <label className="field"><span className="field__label">Priority</span><select className="select" value={item.priority} onChange={(event) => {
-            const priority = event.target.value as FuneralCase['priority']
-            let reason = item.priorityReason
-            if (priority !== 'standard' && !reason.trim()) {
-              reason = window.prompt(`A reason is required for ${priority} priority.`) ?? ''
-              if (!reason.trim()) return
-            }
-            changeCase(item.id, 'Changed case priority', `Priority set to ${priority}${reason ? `: ${reason.trim()}` : ''}.`, (current) => ({ ...current, priority, priorityReason: reason }))
-          }}><option value="standard">Standard</option><option value="urgent">Urgent</option><option value="delayed">Delayed</option></select></label>
-          <label className="field">
-            <span className="field__label">Coordinator (Auto-notified)</span>
-            <select
-              className="select"
-              value={item.coordinator}
-              onChange={(event) => {
-                const nextCoordinator = event.target.value
-                changeCase(
-                  item.id,
-                  'Assigned coordinator',
-                  `Coordinator set to ${nextCoordinator || 'unassigned'}. Multi-channel alerts sent to staff and family.`,
-                  (current) => ({
-                    ...current,
-                    coordinator: nextCoordinator,
-                    status: current.status === 'new' ? 'in-progress' : current.status,
-                  }),
-                )
-                if (nextCoordinator) {
-                  void fetch('/api/whatsapp/notify-assignment', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      caseReference: item.reference,
-                      deceasedName: item.deceasedName,
-                      coordinatorName: nextCoordinator,
-                      customerName: item.customerName,
-                      customerPhone: item.phone,
-                      serviceLocation: item.serviceLocation,
-                    }),
-                  }).catch(() => {})
+      <fieldset className="page-stack operations__case-fields" disabled={editLocked} aria-label="Case details">
+        <header className="operations__case-header">
+          <div>
+            <p className="eyebrow">{item.type === 'cash-walk-in' ? 'Cash funeral / walk-in' : 'Policy-covered funeral'}{item.demo ? ' · sample' : ''}</p>
+            <h2>{item.reference}</h2>
+            <p className="muted">{item.deceasedName} · Contact: {item.customerName} · {item.phone}</p>
+          </div>
+          <div className="operations__case-quick">
+            <label className="field"><span className="field__label">Case status</span><select className="select" value={item.status} onChange={(event) => {
+              const status = event.target.value as CaseStatus
+              let closureReason = item.closureReason ?? ''
+              if (status === 'closed') {
+                const blockers = caseClosureBlockers(item)
+                if (blockers.length) {
+                  window.alert(`Case cannot close yet:\n• ${blockers.join('\n• ')}`)
+                  return
                 }
-              }}
-            >
-              <option value="">Unassigned</option>
-              {STAFF_OPTIONS.map((staff) => (
-                <option key={staff.value} value={staff.value}>
-                  {staff.label}
-                </option>
-              ))}
-              {item.coordinator && !STAFF_OPTIONS.some((s) => s.value === item.coordinator) && (
-                <option value={item.coordinator}>{item.coordinator}</option>
-              )}
-            </select>
-          </label>
-          <label className="field operations__form-wide"><span className="field__label">Priority / delay reason</span><input className="input" defaultValue={item.priorityReason} onBlur={(event) => event.target.value !== item.priorityReason && changeCase(item.id, 'Updated case escalation reason', 'Priority or delay reason updated.', (current) => ({ ...current, priorityReason: event.target.value }))} /></label>
-        </div>
-      </header>
-
-      {item.coordinator && (
-        <div style={{ background: '#f0fdf4', border: '1px solid #16a34a', borderRadius: '8px', padding: '10px 14px', margin: '0 0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#166534', fontSize: '13px', fontWeight: 600 }}>
-            <span>✅ Assigned Coordinator: <strong>{item.coordinator}</strong></span>
+                closureReason = window.prompt('Enter the case closure / supervisor sign-off reason.') ?? ''
+                if (!closureReason.trim()) return
+              } else if (item.status === 'closed') {
+                closureReason = window.prompt('Enter a reason to reopen this closed case.') ?? ''
+                if (!closureReason.trim()) return
+              }
+              let reason = item.priorityReason
+              if (status === 'delayed' && !reason.trim()) {
+                reason = window.prompt('A brief reason is required to put this case on hold.') ?? ''
+                if (!reason.trim()) return
+              }
+              const closureSummary = status === 'closed' ? ` Closure sign-off: ${closureReason.trim()}.` : item.status === 'closed' ? ` Reopened: ${closureReason.trim()}.` : ''
+              changeCase(item.id, status === 'closed' ? 'Closed case' : item.status === 'closed' ? 'Reopened case' : 'Changed case status', `${caseStatusLabels[item.status]} → ${caseStatusLabels[status]}${status === 'delayed' ? `: ${reason.trim()}` : ''}.${closureSummary}`, (current) => ({ ...current, status, priorityReason: reason, closureReason: status === 'closed' ? closureReason : current.closureReason }))
+            }}>{CASE_STATUSES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
+            <label className="field"><span className="field__label">Priority</span><select className="select" value={item.priority} onChange={(event) => {
+              const priority = event.target.value as FuneralCase['priority']
+              let reason = item.priorityReason
+              if (priority !== 'standard' && !reason.trim()) {
+                reason = window.prompt(`A reason is required for ${priority} priority.`) ?? ''
+                if (!reason.trim()) return
+              }
+              changeCase(item.id, 'Changed case priority', `Priority set to ${priority}${reason ? `: ${reason.trim()}` : ''}.`, (current) => ({ ...current, priority, priorityReason: reason }))
+            }}><option value="standard">Standard</option><option value="urgent">Urgent</option><option value="delayed">Delayed</option></select></label>
+            <label className="field">
+              <span className="field__label">Coordinator</span>
+              <select
+                className="select"
+                value={item.coordinator}
+                onChange={(event) => {
+                  const nextCoordinator = event.target.value
+                  changeCase(
+                    item.id,
+                    'Assigned coordinator',
+                    `Coordinator set to ${nextCoordinator || 'unassigned'}.`,
+                    (current) => ({
+                      ...current,
+                      coordinator: nextCoordinator,
+                      status: current.status === 'new' ? 'in-progress' : current.status,
+                    }),
+                  )
+                }}
+              >
+                <option value="">Unassigned</option>
+                {STAFF_OPTIONS.map((staff) => (
+                  <option key={staff.value} value={staff.value}>
+                    {staff.label}
+                  </option>
+                ))}
+                {item.coordinator && !STAFF_OPTIONS.some((s) => s.value === item.coordinator) && (
+                  <option value={item.coordinator}>{item.coordinator}</option>
+                )}
+              </select>
+            </label>
+            <label className="field operations__form-wide"><span className="field__label">Priority / delay reason</span><input className="input" defaultValue={item.priorityReason} onBlur={(event) => event.target.value !== item.priorityReason && changeCase(item.id, 'Updated case escalation reason', 'Priority or delay reason updated.', (current) => ({ ...current, priorityReason: event.target.value }))} /></label>
           </div>
-          <div style={{ display: 'flex', gap: '10px', fontSize: '12px', color: '#15803d' }}>
-            <span>📲 WhatsApp: Delivered</span>
-            <span>📱 SMS: Sent</span>
-            <span>📧 Email: Dispatched</span>
-            <span>📞 Call: Ready</span>
-          </div>
-        </div>
-      )}
-      <div className="operations__tabs" role="tablist" aria-label={`${item.reference} case sections`}>
-        {tabs.map((entry) => <button key={entry.value} type="button" role="tab" aria-selected={tab === entry.value} className={tab === entry.value ? 'is-active' : ''} onClick={() => setTab(entry.value)}>{entry.label}</button>)}
-      </div>
+        </header>
 
-      {tab === 'overview' && <CaseOverview item={item} onTab={setTab} onSection={onSection} changeCase={changeCase} />}
-      {tab === 'checklist' && <ChecklistWorkspace item={item} catalogue={state.catalogue} actor={actor} changeCase={changeCase} />}
-      {tab === 'timeline' && <TimelineWorkspace item={item} actor={actor} changeCase={changeCase} />}
-      {tab === 'documents' && <DocumentsWorkspace item={item} actor={actor} changeCase={changeCase} />}
-      {tab === 'transport' && <TransportWorkspace item={item} changeCase={changeCase} />}
-      {tab === 'finance' && <CaseFinance item={item} actor={actor} changeCase={changeCase} />}
-      {tab === 'wallet' && <CaseWallet item={item} actor={actor} changeCase={changeCase} />}
-      {tab === 'activity' && <AuditWorkspace entries={state.audit.filter((entry) => entry.entity === item.reference)} />}
-      {tab === 'whatsapp' && <CaseWhatsAppTab item={item} />}
+        {item.coordinator && (
+          <div style={{ background: '#f0fdf4', border: '1px solid #16a34a', borderRadius: '8px', padding: '10px 14px', margin: '0 0 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#166534', fontSize: '13px', fontWeight: 600 }}>
+              <span>✅ Assigned Coordinator: <strong>{item.coordinator}</strong></span>
+            </div>
+          </div>
+        )}
+        <div className="operations__tabs" role="tablist" aria-label={`${item.reference} case sections`}>
+          {tabs.map((entry) => <button key={entry.value} type="button" role="tab" aria-selected={tab === entry.value} className={tab === entry.value ? 'is-active' : ''} onClick={() => setTab(entry.value)}>{entry.label}</button>)}
+        </div>
+
+        {tab === 'overview' && <CaseOverview item={item} onTab={setTab} onSection={onSection} changeCase={changeCase} />}
+        {tab === 'checklist' && <ChecklistWorkspace item={item} catalogue={state.catalogue} actor={actor} changeCase={changeCase} />}
+        {tab === 'timeline' && <TimelineWorkspace item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'documents' && <DocumentsWorkspace item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'transport' && <TransportWorkspace item={item} changeCase={changeCase} />}
+        {tab === 'finance' && <CaseFinance item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'wallet' && <CaseWallet item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'activity' && <AuditWorkspace entries={state.audit.filter((entry) => entry.entity === item.reference)} />}
+        {tab === 'whatsapp' && <CaseWhatsAppTab item={item} />}
+      </fieldset>
     </section>
   )
 }
@@ -1245,7 +1299,7 @@ function CaseWhatsAppTab({ item }: { item: FuneralCase }) {
   )
 }
 
-function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCase; onTab: (tab: CaseTab) => void; onSection: (section: OperationsSection) => void; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCase; onTab: (tab: CaseTab) => void; onSection: (section: OperationsSection) => void; changeCase: ChangeCase }) {
   const completedTasks = item.checklist.filter((task) => task.status === 'completed').length
   const verifiedDocs = item.documents.filter((document) => document.status === 'verified').length
   const openStages = item.stages.filter((stage) => stage.status !== 'completed' && stage.status !== 'cancelled')
@@ -1302,7 +1356,7 @@ function TaskWorkflowPanel({
   steps?: TaskStep[]
   logbook?: TaskLogEntry[]
   actor: string
-  onUpdateStepsAndLog: (nextSteps: TaskStep[], nextLogbook: TaskLogEntry[], auditSummary: string) => void
+  onUpdateStepsAndLog: (nextSteps: TaskStep[], nextLogbook: TaskLogEntry[], auditSummary: string, afterSave: () => void) => void
 }) {
   const [logInput, setLogInput] = useState('')
   const [syncing, setSyncing] = useState(false)
@@ -1315,9 +1369,10 @@ function TaskWorkflowPanel({
   const completedCount = activeSteps.filter((s) => s.done).length
 
   const dispatchLogToWhatsApp = async (entryText: string, stepLabel?: string) => {
+    if (env.useMock) return
     setSyncing(true)
     try {
-      await fetch('/api/whatsapp/notify-task', {
+      const response = await fetch('/api/whatsapp/notify-task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1331,10 +1386,11 @@ function TaskWorkflowPanel({
           updatedBy: actor,
         }),
       })
-      setSyncBanner('Logbook, SMS & WhatsApp group synced')
+      if (!response.ok) throw new Error('Notification request failed')
+      setSyncBanner('Notification requested.')
       setTimeout(() => setSyncBanner(''), 3500)
     } catch {
-      // Keep local logbook even if gateway is offline
+      setSyncBanner('Case saved. The notification request failed.')
     } finally {
       setSyncing(false)
     }
@@ -1371,15 +1427,15 @@ function TaskWorkflowPanel({
       author: actor,
       stepLabel: step.label,
       note: logNote,
-      whatsappSynced: true,
+      whatsappSynced: false,
     }
     const nextLogs = [newEntry, ...activeLogs]
     onUpdateStepsAndLog(
       nextSteps,
       nextLogs,
-      `${taskName}: ${logNote} by ${actor} (synced to WhatsApp group).`,
+      `${taskName}: ${logNote} by ${actor}.`,
+      () => void dispatchLogToWhatsApp(logNote, step.label),
     )
-    void dispatchLogToWhatsApp(logNote, step.label)
   }
 
   const submitLogEntry = (event: FormEvent<HTMLFormElement>) => {
@@ -1391,16 +1447,18 @@ function TaskWorkflowPanel({
       at: nowIso(),
       author: actor,
       note,
-      whatsappSynced: true,
+      whatsappSynced: false,
     }
     const nextLogs = [newEntry, ...activeLogs]
     onUpdateStepsAndLog(
       activeSteps,
       nextLogs,
-      `Logbook update on "${taskName}" by ${actor}: "${note}" (sent to WhatsApp group).`,
+      `Logbook update on "${taskName}" by ${actor}: "${note}".`,
+      () => {
+        setLogInput('')
+        void dispatchLogToWhatsApp(note)
+      },
     )
-    setLogInput('')
-    void dispatchLogToWhatsApp(note)
   }
 
   return (
@@ -1477,13 +1535,14 @@ function TaskWorkflowPanel({
   )
 }
 
-function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: FuneralCase; catalogue: CatalogueItem[]; actor: string; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: FuneralCase; catalogue: CatalogueItem[]; actor: string; changeCase: ChangeCase }) {
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [catalogueId, setCatalogueId] = useState('')
   const addItem = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const selected = catalogue.find((entry) => entry.id === catalogueId)
     const name = selected?.name ?? String(form.get('name') ?? '').trim()
     if (!name) return
@@ -1501,8 +1560,8 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
             id: newId('log'),
             at: nowIso(),
             author: actor,
-            note: `Task assigned to ${assignedTo}. Action steps generated and synced to WhatsApp group.`,
-            whatsappSynced: true,
+            note: `Task assigned to ${assignedTo}. Action steps generated.`,
+            whatsappSynced: false,
           },
         ]
       : undefined
@@ -1519,27 +1578,30 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
       steps,
       logbook,
     }
-    changeCase(item.id, 'Added checklist item', `${checklistItem.name} added to case checklist by ${actor}.${checklistItem.assignedTo ? ` Assigned to ${checklistItem.assignedTo} (auto-notified via WhatsApp, SMS, Email & Case WhatsApp Group).` : ''}`, (current) => ({ ...current, checklist: [...current.checklist, checklistItem] }))
-    if (checklistItem.assignedTo) {
-      void fetch('/api/whatsapp/notify-task', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          caseReference: item.reference,
-          deceasedName: item.deceasedName,
-          staffName: checklistItem.assignedTo,
-          familyPhone: item.phone,
-          taskName: checklistItem.name,
-          category: checklistItem.category,
-          quantity: checklistItem.quantity,
-          notes: checklistItem.notes,
-          steps: steps?.map((s) => s.label),
-        }),
-      }).catch(() => {})
-    }
-    setError('')
-    event.currentTarget.reset()
-    setCatalogueId('')
+    changeCase(item.id, 'Added checklist item', `${checklistItem.name} added to case checklist by ${actor}.${checklistItem.assignedTo ? ` Assigned to ${checklistItem.assignedTo}.` : ''}`, (current) => ({ ...current, checklist: [...current.checklist, checklistItem] }), () => {
+      if (!env.useMock) {
+        if (checklistItem.assignedTo) {
+          void fetch('/api/whatsapp/notify-task', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              caseReference: item.reference,
+              deceasedName: item.deceasedName,
+              staffName: checklistItem.assignedTo,
+              familyPhone: item.phone,
+              taskName: checklistItem.name,
+              category: checklistItem.category,
+              quantity: checklistItem.quantity,
+              notes: checklistItem.notes,
+              steps: steps?.map((s) => s.label),
+            }),
+          }).catch(() => {})
+        }
+      }
+      setError('')
+      formElement.reset()
+      setCatalogueId('')
+    })
   }
   return (
     <div className="page-stack">
@@ -1551,13 +1613,13 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
             <label className="field"><span className="field__label">Item / service name</span><input className="input" name="name" disabled={Boolean(catalogueId)} required={!catalogueId} /></label>
             <label className="field"><span className="field__label">Category</span><input className="input" name="category" disabled={Boolean(catalogueId)} /></label>
             <label className="field"><span className="field__label">Quantity</span><input className="input" name="quantity" type="number" min="1" defaultValue="1" required /></label>
-            <label className="field"><span className="field__label">Assigned staff / owner (Auto-notified)</span><select className="select" name="assignedTo"><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
+            <label className="field"><span className="field__label">Assigned staff / owner</span><select className="select" name="assignedTo"><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
             <label className="field"><span className="field__label">Optional estimate</span><input className="input" name="estimate" type="number" min="0" step="0.01" /></label>
             <label className="field"><span className="field__label">Currency (if estimated)</span><input className="input" name="currency" maxLength={3} placeholder="e.g. USD" /></label>
             <label className="field operations__form-wide"><span className="field__label">Notes</span><input className="input" name="notes" /></label>
           </div>
           {error && <p className="operations__error" role="alert">{error}</p>}
-          <button className="btn btn--primary" type="submit">Add to case &amp; notify staff</button>
+          <button className="btn btn--primary" type="submit">Add to case</button>
         </form>
       </section>
       <section className="card operations__panel">
@@ -1565,29 +1627,32 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
         {item.checklist.filter((task) => !task.removedAt).length ? (
           <div className="operations__item-list">{item.checklist.filter((task) => !task.removedAt).map((task) => (
             <article key={task.id} className="operations__record">
-              <div className="operations__record-heading"><div><h4>{task.name}</h4><p className="muted">{task.category || 'Uncategorised'} · Qty {task.quantity}{task.estimate ? ` · estimate ${formatMoney(task.estimate.amount, task.estimate.currency)}` : ''}{task.assignedTo ? ` · 📲 Assigned: ${task.assignedTo} (Auto-notified & Group Synced)` : ' · Unassigned'}</p></div>
+              <div className="operations__record-heading"><div><h4>{task.name}</h4><p className="muted">{task.category || 'Uncategorised'} · Qty {task.quantity}{task.estimate ? ` · estimate ${formatMoney(task.estimate.amount, task.estimate.currency)}` : ''}{task.assignedTo ? ` · 📲 Assigned: ${task.assignedTo}` : ' · Unassigned'}</p></div>
                 <label className="field"><span className="visually-hidden">Status for {task.name}</span><select className="select" value={task.status} onChange={(event) => {
                   const nextStatus = event.target.value as ChecklistStatus
-                  changeCase(item.id, 'Updated checklist item', `${task.name}: ${task.status} → ${nextStatus}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, status: nextStatus } : entry) }))
-                  void fetch('/api/whatsapp/notify-task', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      caseReference: item.reference,
-                      deceasedName: item.deceasedName,
-                      staffName: task.assignedTo || item.coordinator || 'Operations Team',
-                      familyPhone: item.phone,
-                      taskName: task.name,
-                      previousStatus: task.status,
-                      nextStatus,
-                      logUpdate: `Task "${task.name}" status changed from ${task.status} to ${nextStatus}.`,
-                      updatedBy: actor,
-                    }),
-                  }).catch(() => {})
+                  changeCase(item.id, 'Updated checklist item', `${task.name}: ${task.status} → ${nextStatus}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, status: nextStatus } : entry) }), () => {
+                    if (!env.useMock) {
+                      void fetch('/api/whatsapp/notify-task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          caseReference: item.reference,
+                          deceasedName: item.deceasedName,
+                          staffName: task.assignedTo || item.coordinator || 'Operations Team',
+                          familyPhone: item.phone,
+                          taskName: task.name,
+                          previousStatus: task.status,
+                          nextStatus,
+                          logUpdate: `Task "${task.name}" status changed from ${task.status} to ${nextStatus}.`,
+                          updatedBy: actor,
+                        }),
+                      }).catch(() => {})
+                    }
+                  })
                 }}>{CHECKLIST_STATUSES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
               </div>
               <div className="operations__form-grid operations__form-grid--tight">
-                <label className="field"><span className="field__label">Assigned staff (Auto-notified via WhatsApp, SMS, Email &amp; Group)</span><select className="select" value={task.assignedTo} onChange={(event) => {
+                <label className="field"><span className="field__label">Assigned staff</span><select className="select" value={task.assignedTo} onChange={(event) => {
                   const nextAssignee = event.target.value
                   const nextSteps = nextAssignee ? (task.steps && task.steps.length ? task.steps : createDefaultTaskSteps(task.name)) : task.steps
                   const nextLogs = nextAssignee
@@ -1596,37 +1661,41 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
                           id: newId('log'),
                           at: nowIso(),
                           author: actor,
-                          note: `Task assigned to ${nextAssignee}. Steps prepared & sent to WhatsApp group.`,
-                          whatsappSynced: true,
+                          note: `Task assigned to ${nextAssignee}. Steps prepared.`,
+                          whatsappSynced: false,
                         },
                         ...(task.logbook ?? []),
                       ]
                     : task.logbook
-                  changeCase(item.id, 'Assigned checklist item', `${task.name} assigned to ${nextAssignee || 'unassigned'}. Multi-channel alerts & WhatsApp group update sent.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, assignedTo: nextAssignee, steps: nextSteps, logbook: nextLogs } : entry) }))
-                  if (nextAssignee) {
-                    void fetch('/api/whatsapp/notify-task', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        caseReference: item.reference,
-                        deceasedName: item.deceasedName,
-                        staffName: nextAssignee,
-                        familyPhone: item.phone,
-                        taskName: task.name,
-                        category: task.category,
-                        quantity: task.quantity,
-                        notes: task.notes,
-                        steps: nextSteps?.map((s) => s.label),
-                      }),
-                    }).catch(() => {})
-                  }
+                  changeCase(item.id, 'Assigned checklist item', `${task.name} assigned to ${nextAssignee || 'unassigned'}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, assignedTo: nextAssignee, steps: nextSteps, logbook: nextLogs } : entry) }), () => {
+                    if (!env.useMock) {
+                      if (nextAssignee) {
+                        void fetch('/api/whatsapp/notify-task', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            caseReference: item.reference,
+                            deceasedName: item.deceasedName,
+                            staffName: nextAssignee,
+                            familyPhone: item.phone,
+                            taskName: task.name,
+                            category: task.category,
+                            quantity: task.quantity,
+                            notes: task.notes,
+                            steps: nextSteps?.map((s) => s.label),
+                          }),
+                        }).catch(() => {})
+                      }
+                    }
+                  })
                 }}><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}{task.assignedTo && !STAFF_OPTIONS.some((s) => s.value === task.assignedTo) && <option value={task.assignedTo}>{task.assignedTo}</option>}</select></label>
                 <label className="field"><span className="field__label">Notes</span><input className="input" defaultValue={task.notes} onBlur={(event) => event.target.value !== task.notes && changeCase(item.id, 'Updated checklist notes', `Notes updated for ${task.name}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, notes: event.target.value } : entry) }))} /></label>
                 <label className="field"><span className="field__label">Removal reason</span><input className="input" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Required to remove" /></label>
                 <button type="button" className="btn btn--outline btn--sm" disabled={!reason.trim()} onClick={() => {
                   if (!reason.trim()) return
-                  changeCase(item.id, 'Removed checklist item', `${task.name} removed: ${reason.trim()}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, removedAt: nowIso(), removalReason: reason.trim(), status: 'cancelled' } : entry) }))
-                  setReason('')
+                  changeCase(item.id, 'Removed checklist item', `${task.name} removed: ${reason.trim()}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, removedAt: nowIso(), removalReason: reason.trim(), status: 'cancelled' } : entry) }), () => {
+                    setReason('')
+                  })
                 }}>Remove with reason</button>
               </div>
               <TaskWorkflowPanel
@@ -1636,13 +1705,13 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
                 steps={task.steps}
                 logbook={task.logbook}
                 actor={actor}
-                onUpdateStepsAndLog={(nextSteps, nextLogbook, auditSummary) =>
+                onUpdateStepsAndLog={(nextSteps, nextLogbook, auditSummary, afterSave) =>
                   changeCase(item.id, 'Updated task logbook', auditSummary, (current) => ({
                     ...current,
                     checklist: current.checklist.map((entry) =>
                       entry.id === task.id ? { ...entry, steps: nextSteps, logbook: nextLogbook } : entry,
                     ),
-                  }))
+                  }), afterSave)
                 }
               />
             </article>
@@ -1653,7 +1722,7 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
   )
 }
 
-function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
   const [reopenReasons, setReopenReasons] = useState<Record<string, string>>({})
   const [stageError, setStageError] = useState('')
   return (
@@ -1677,26 +1746,29 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
                     return
                   }
                   setStageError('')
-                  changeCase(item.id, status === 'completed' ? 'Completed stage' : stage.status === 'completed' ? 'Reopened stage' : 'Updated stage', `${stage.label} set to ${status.replaceAll('-', ' ')}.${reason ? ` Reason: ${reason}` : ''}`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, status, blocker: reason || entry.blocker, actualAt: status === 'completed' ? nowIso() : status === 'not-started' || status === 'cancelled' ? undefined : entry.actualAt } : entry) }))
-                  void fetch('/api/whatsapp/notify-task', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      caseReference: item.reference,
-                      deceasedName: item.deceasedName,
-                      staffName: stage.assignedTo || item.coordinator || 'Operations Team',
-                      familyPhone: item.phone,
-                      taskName: `Stage: ${stage.label}`,
-                      previousStatus: stage.status,
-                      nextStatus: status,
-                      logUpdate: `Stage "${stage.label}" updated to ${status.replaceAll('-', ' ')}.${reason ? ` Note: ${reason}` : ''}`,
-                      updatedBy: actor,
-                    }),
-                  }).catch(() => {})
+                  changeCase(item.id, status === 'completed' ? 'Completed stage' : stage.status === 'completed' ? 'Reopened stage' : 'Updated stage', `${stage.label} set to ${status.replaceAll('-', ' ')}.${reason ? ` Reason: ${reason}` : ''}`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, status, blocker: reason || entry.blocker, actualAt: status === 'completed' ? nowIso() : status === 'not-started' || status === 'cancelled' ? undefined : entry.actualAt } : entry) }), () => {
+                    if (!env.useMock) {
+                      void fetch('/api/whatsapp/notify-task', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          caseReference: item.reference,
+                          deceasedName: item.deceasedName,
+                          staffName: stage.assignedTo || item.coordinator || 'Operations Team',
+                          familyPhone: item.phone,
+                          taskName: `Stage: ${stage.label}`,
+                          previousStatus: stage.status,
+                          nextStatus: status,
+                          logUpdate: `Stage "${stage.label}" updated to ${status.replaceAll('-', ' ')}.${reason ? ` Note: ${reason}` : ''}`,
+                          updatedBy: actor,
+                        }),
+                      }).catch(() => {})
+                    }
+                  })
                 }}>{(['not-started', 'pending', 'in-progress', 'blocked', 'completed', 'cancelled'] as StageStatus[]).map((status) => <option key={status} value={status}>{status.replaceAll('-', ' ')}</option>)}</select></label>
               </div>
               <div className="operations__form-grid operations__form-grid--tight">
-                <label className="field"><span className="field__label">Assigned staff (Auto-notified via WhatsApp, SMS, Email &amp; Group)</span><select className="select" value={stage.assignedTo} onChange={(event) => {
+                <label className="field"><span className="field__label">Assigned staff</span><select className="select" value={stage.assignedTo} onChange={(event) => {
                   const nextAssignee = event.target.value
                   const nextSteps = nextAssignee ? (stage.steps && stage.steps.length ? stage.steps : createDefaultTaskSteps(stage.label)) : stage.steps
                   const nextLogs = nextAssignee
@@ -1706,28 +1778,31 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
                           at: nowIso(),
                           author: actor,
                           note: `Stage assigned to ${nextAssignee}. Action steps generated & sent to WhatsApp group.`,
-                          whatsappSynced: true,
+                          whatsappSynced: false,
                         },
                         ...(stage.logbook ?? []),
                       ]
                     : stage.logbook
-                  changeCase(item.id, 'Assigned stage', `${stage.label} assigned to ${nextAssignee || 'unassigned'}. Multi-channel alerts & WhatsApp group update sent.`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, assignedTo: nextAssignee, steps: nextSteps, logbook: nextLogs } : entry) }))
-                  if (nextAssignee) {
-                    void fetch('/api/whatsapp/notify-task', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        caseReference: item.reference,
-                        deceasedName: item.deceasedName,
-                        staffName: nextAssignee,
-                        familyPhone: item.phone,
-                        taskName: `Stage: ${stage.label}`,
-                        notes: stage.notes,
-                        plannedAt: stage.plannedAt,
-                        steps: nextSteps?.map((s) => s.label),
-                      }),
-                    }).catch(() => {})
-                  }
+                  changeCase(item.id, 'Assigned stage', `${stage.label} assigned to ${nextAssignee || 'unassigned'}.`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, assignedTo: nextAssignee, steps: nextSteps, logbook: nextLogs } : entry) }), () => {
+                    if (!env.useMock) {
+                      if (nextAssignee) {
+                        void fetch('/api/whatsapp/notify-task', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            caseReference: item.reference,
+                            deceasedName: item.deceasedName,
+                            staffName: nextAssignee,
+                            familyPhone: item.phone,
+                            taskName: `Stage: ${stage.label}`,
+                            notes: stage.notes,
+                            plannedAt: stage.plannedAt,
+                            steps: nextSteps?.map((s) => s.label),
+                          }),
+                        }).catch(() => {})
+                      }
+                    }
+                  })
                 }}><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}{stage.assignedTo && !STAFF_OPTIONS.some((s) => s.value === stage.assignedTo) && <option value={stage.assignedTo}>{stage.assignedTo}</option>}</select></label>
                 <label className="field"><span className="field__label">Planned date &amp; time</span><input className="input" type="datetime-local" value={localDateTime(stage.plannedAt)} onChange={(event) => changeCase(item.id, 'Changed planned milestone', `${stage.label} planned time updated.`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, plannedAt: event.target.value ? new Date(event.target.value).toISOString() : undefined } : entry) }))} /></label>
                 <label className="field"><span className="field__label">Notes</span><input className="input" defaultValue={stage.notes} onBlur={(event) => event.target.value !== stage.notes && changeCase(item.id, 'Updated stage notes', `${stage.label} notes updated.`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, notes: event.target.value } : entry) }))} /></label>
@@ -1744,13 +1819,13 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
                 steps={stage.steps}
                 logbook={stage.logbook}
                 actor={actor}
-                onUpdateStepsAndLog={(nextSteps, nextLogbook, auditSummary) =>
+                onUpdateStepsAndLog={(nextSteps, nextLogbook, auditSummary, afterSave) =>
                   changeCase(item.id, 'Updated stage logbook', auditSummary, (current) => ({
                     ...current,
                     stages: current.stages.map((entry) =>
                       entry.id === stage.id ? { ...entry, steps: nextSteps, logbook: nextLogbook } : entry,
                     ),
-                  }))
+                  }), afterSave)
                 }
               />
             </div>
@@ -1761,16 +1836,18 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
   )
 }
 
-function DocumentsWorkspace({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function DocumentsWorkspace({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
   const [error, setError] = useState('')
   const addDocument = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const type = String(form.get('type') ?? '').trim()
     if (!type) return
     const document: CaseDocument = { id: newId('document'), type, status: 'missing', receivedBy: '', verifiedBy: '', notes: '' }
-    changeCase(item.id, 'Added required document', `${type} added to the case document list.`, (current) => ({ ...current, documents: [...current.documents, document] }))
-    event.currentTarget.reset()
+    changeCase(item.id, 'Added required document', `${type} added to the case document list.`, (current) => ({ ...current, documents: [...current.documents, document] }), () => {
+      formElement.reset()
+    })
   }
   const setStatus = (document: CaseDocument, status: DocumentStatus) => {
     if (status === 'verified' && document.status === 'missing') {
@@ -1806,10 +1883,11 @@ function DocumentsWorkspace({ item, actor, changeCase }: { item: FuneralCase; ac
   )
 }
 
-function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCase: ChangeCase }) {
   const addMovement = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const movement: TransportMovement = {
       id: newId('movement'),
       leg: String(form.get('leg')),
@@ -1821,21 +1899,24 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
       plannedAt: String(form.get('plannedAt') ?? '') ? new Date(String(form.get('plannedAt'))).toISOString() : undefined,
       notes: String(form.get('notes') ?? '').trim(),
     }
-    changeCase(item.id, 'Created transport movement', `${movement.leg}: ${movement.pickup} → ${movement.destination}.`, (current) => ({ ...current, movements: [...current.movements, movement] }))
-    void fetch('/api/whatsapp/notify-task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        caseReference: item.reference,
-        deceasedName: item.deceasedName,
-        staffName: movement.driver || item.coordinator || 'Transport & Fleet',
-        familyPhone: item.phone,
-        taskName: `Transport: ${movement.leg}`,
-        logUpdate: `Scheduled ${movement.leg}: ${movement.pickup} → ${movement.destination}${movement.vehicle ? ` (${movement.vehicle})` : ''}.`,
-        updatedBy: 'Transport Desk',
-      }),
-    }).catch(() => {})
-    event.currentTarget.reset()
+    changeCase(item.id, 'Created transport movement', `${movement.leg}: ${movement.pickup} → ${movement.destination}.`, (current) => ({ ...current, movements: [...current.movements, movement] }), () => {
+      if (!env.useMock) {
+        void fetch('/api/whatsapp/notify-task', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            caseReference: item.reference,
+            deceasedName: item.deceasedName,
+            staffName: movement.driver || item.coordinator || 'Transport & Fleet',
+            familyPhone: item.phone,
+            taskName: `Transport: ${movement.leg}`,
+            logUpdate: `Scheduled ${movement.leg}: ${movement.pickup} → ${movement.destination}${movement.vehicle ? ` (${movement.vehicle})` : ''}.`,
+            updatedBy: 'Transport Desk',
+          }),
+        }).catch(() => {})
+      }
+      formElement.reset()
+    })
   }
   return (
     <div className="page-stack">
@@ -1853,22 +1934,25 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
           <div className="operations__record-heading"><div><h4>{movement.leg}</h4><p className="muted">{movement.pickup} → {movement.destination} · {movement.vehicle || 'No vehicle set'} · {movement.driver || 'No driver set'}</p></div>
             <label className="field"><span className="visually-hidden">Movement status</span><select className="select" value={movement.status} onChange={(event) => {
               const nextStatus = event.target.value as TransportStatus
-              changeCase(item.id, 'Updated transport status', `${movement.leg} set to ${nextStatus}.`, (current) => ({ ...current, movements: current.movements.map((entry) => entry.id === movement.id ? { ...entry, status: nextStatus, actualAt: nextStatus === 'completed' ? nowIso() : entry.actualAt } : entry) }))
-              void fetch('/api/whatsapp/notify-task', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  caseReference: item.reference,
-                  deceasedName: item.deceasedName,
-                  staffName: movement.driver || item.coordinator || 'Transport & Fleet',
-                  familyPhone: item.phone,
-                  taskName: `Transport: ${movement.leg}`,
-                  previousStatus: movement.status,
-                  nextStatus,
-                  logUpdate: `Transport "${movement.leg}" (${movement.pickup} → ${movement.destination}) is now ${nextStatus.replaceAll('-', ' ')}.`,
-                  updatedBy: movement.driver || 'Transport Desk',
-                }),
-              }).catch(() => {})
+              changeCase(item.id, 'Updated transport status', `${movement.leg} set to ${nextStatus}.`, (current) => ({ ...current, movements: current.movements.map((entry) => entry.id === movement.id ? { ...entry, status: nextStatus, actualAt: nextStatus === 'completed' ? nowIso() : entry.actualAt } : entry) }), () => {
+                if (!env.useMock) {
+                  void fetch('/api/whatsapp/notify-task', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      caseReference: item.reference,
+                      deceasedName: item.deceasedName,
+                      staffName: movement.driver || item.coordinator || 'Transport & Fleet',
+                      familyPhone: item.phone,
+                      taskName: `Transport: ${movement.leg}`,
+                      previousStatus: movement.status,
+                      nextStatus,
+                      logUpdate: `Transport "${movement.leg}" (${movement.pickup} → ${movement.destination}) is now ${nextStatus.replaceAll('-', ' ')}.`,
+                      updatedBy: movement.driver || 'Transport Desk',
+                    }),
+                  }).catch(() => {})
+                }
+              })
             }}>{(['planned', 'assigned', 'in-progress', 'completed', 'cancelled'] as TransportStatus[]).map((status) => <option key={status} value={status}>{status.replaceAll('-', ' ')}</option>)}</select></label></div>
           <p className="muted">Planned: {movement.plannedAt ? new Date(movement.plannedAt).toLocaleString() : 'Not set'}{movement.actualAt ? ` · Completed: ${new Date(movement.actualAt).toLocaleString()}` : ''}</p>
           <label className="field"><span className="field__label">Notes</span><input className="input" defaultValue={movement.notes} onBlur={(event) => event.target.value !== movement.notes && changeCase(item.id, 'Updated transport notes', `${movement.leg} notes updated.`, (current) => ({ ...current, movements: current.movements.map((entry) => entry.id === movement.id ? { ...entry, notes: event.target.value } : entry) }))} /></label>
@@ -1878,11 +1962,12 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
   )
 }
 
-function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
   const [error, setError] = useState('')
   const addQuote = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const amount = amountValue(String(form.get('amount') ?? ''))
     const currency = String(form.get('currency') ?? '').trim().toUpperCase()
     if (amount === undefined || !/^[A-Z]{3}$/.test(currency)) {
@@ -1898,13 +1983,15 @@ function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: st
       createdAt: nowIso(),
       notes: String(form.get('notes') ?? '').trim(),
     }
-    changeCase(item.id, 'Created quote', `${quote.reference} created for ${formatMoney(amount, currency)} (manual demo entry).`, (current) => ({ ...current, quotes: [...current.quotes, quote] }))
-    setError('')
-    event.currentTarget.reset()
+    changeCase(item.id, 'Created quote', `${quote.reference} created for ${formatMoney(amount, currency)} (manual demo entry).`, (current) => ({ ...current, quotes: [...current.quotes, quote] }), () => {
+      setError('')
+      formElement.reset()
+    })
   }
   const addPayment = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const amount = amountValue(String(form.get('amount') ?? ''))
     const currency = String(form.get('currency') ?? '').trim().toUpperCase()
     if (amount === undefined || amount <= 0 || !/^[A-Z]{3}$/.test(currency)) {
@@ -1917,9 +2004,10 @@ function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: st
     changeCase(item.id, 'Recorded manual payment', `${formatMoney(amount, currency)} entered via ${String(form.get('channel'))}; no money was processed.`, (current) => ({
       ...current,
       payments: [...current.payments, { id: newId('payment'), amount, currency, channel: String(form.get('channel')), reference, status: 'recorded', receivedAt: nowIso(), receivedBy: actor, notes: String(form.get('notes') ?? '').trim() }],
-    }))
-    setError('')
-    event.currentTarget.reset()
+    }), () => {
+      setError('')
+      formElement.reset()
+    })
   }
   return (
     <div className="page-stack">
@@ -1955,7 +2043,7 @@ function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: st
   )
 }
 
-function CaseWallet({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function CaseWallet({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
   const [error, setError] = useState('')
   const [goalAmount, setGoalAmount] = useState(item.walletGoal?.amount.toString() ?? '')
   const [goalCurrency, setGoalCurrency] = useState(item.walletGoal?.currency ?? '')
@@ -1975,7 +2063,8 @@ function CaseWallet({ item, actor, changeCase }: { item: FuneralCase; actor: str
   }
   const addContribution = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const amount = amountValue(String(form.get('amount') ?? ''))
     const currency = String(form.get('currency') ?? '').trim().toUpperCase()
     const reference = String(form.get('reference') ?? '').trim()
@@ -2001,8 +2090,9 @@ function CaseWallet({ item, actor, changeCase }: { item: FuneralCase; actor: str
     }
     if (duplicate) setError('Possible duplicate reference: this entry was recorded with the Duplicate status for review.')
     else setError('')
-    changeCase(item.id, 'Recorded wallet contribution', `${formatMoney(amount, currency)} contribution recorded with status ${entry.status}; no funds were received by this prototype.`, (current) => ({ ...current, contributions: [...current.contributions, entry] }))
-    event.currentTarget.reset()
+    changeCase(item.id, 'Recorded wallet contribution', `${formatMoney(amount, currency)} contribution recorded with status ${entry.status}; no funds were received by this prototype.`, (current) => ({ ...current, contributions: [...current.contributions, entry] }), () => {
+      formElement.reset()
+    })
   }
   return (
     <div className="page-stack">
@@ -2032,7 +2122,7 @@ function CaseWallet({ item, actor, changeCase }: { item: FuneralCase; actor: str
   )
 }
 
-function AdjustmentForm({ item, entry, actor, changeCase }: { item: FuneralCase; entry: Contribution; actor: string; changeCase: (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase) => void }) {
+function AdjustmentForm({ item, entry, actor, changeCase }: { item: FuneralCase; entry: Contribution; actor: string; changeCase: ChangeCase }) {
   const [open, setOpen] = useState(false)
   const [amount, setAmount] = useState('')
   const [kind, setKind] = useState<'debit' | 'credit'>('debit')

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Callout } from '@/components/ui/Callout'
 import { Icon } from '@/components/ui/Icon'
+import { QueryState } from '@/components/ui/QueryState'
 import { TextField } from '@/components/ui/TextField'
 import { orderPath, paths } from '@/config/routes'
 import { useAuth } from '@/features/auth'
@@ -55,12 +56,20 @@ export default function CheckoutPage() {
 
   const set = (key: keyof typeof delivery) => (value: string) => setDelivery((current) => ({ ...current, [key]: value }))
 
+  if (summary.isPending || summary.catalogueError) {
+    return (
+      <main className="container status-page" id="main-content">
+        <QueryState isPending={summary.isPending} error={summary.catalogueError} onRetry={summary.reloadCatalogue} noun="your basket prices" />
+      </main>
+    )
+  }
+
   if (summary.lines.length === 0 && !create.isPending && !create.isSuccess) {
     return (
       <main className="container status-page" id="main-content">
         <p className="eyebrow">Checkout</p>
-        <h1>Your basket is empty</h1>
-        <p className="muted">Add something from the marketplace and come back here to check out.</p>
+        <h1>{summary.unavailable.length ? 'Your basket items are unavailable' : 'Your basket is empty'}</h1>
+        <p className="muted">{summary.unavailable.length ? 'Review your basket or browse for available products.' : 'Add something from the marketplace and come back here to check out.'}</p>
         <Link className="btn btn--primary" to={paths.marketplace}>
           Browse the marketplace
         </Link>
@@ -70,6 +79,7 @@ export default function CheckoutPage() {
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (create.isPending || summary.unavailable.length) return
     const phone = normalisePhone(delivery.phone) ?? delivery.phone
     const payload: DeliveryDetails = {
       recipientName: delivery.recipientName,
@@ -216,7 +226,7 @@ export default function CheckoutPage() {
 
             {create.error && !(create.error instanceof ApiError && create.error.status === 422) && (
               <Callout tone="danger" role="alert">
-                {getErrorMessage(create.error)}
+                The order could not be confirmed. Your basket is still saved. {getErrorMessage(create.error)}
               </Callout>
             )}
             {create.error instanceof ApiError && create.error.status === 422 && (
@@ -227,7 +237,8 @@ export default function CheckoutPage() {
               </Callout>
             )}
 
-            <button type="submit" className="btn btn--primary btn--lg w-full" disabled={create.isPending}>
+            {summary.unavailable.length > 0 && <Callout tone="danger" role="alert">Remove unavailable items from your basket before placing the order.</Callout>}
+            <button type="submit" className="btn btn--primary btn--lg w-full" disabled={create.isPending || summary.unavailable.length > 0}>
               <Icon name="lock" size={18} />
               {create.isPending ? 'Placing your order…' : `Pay ${formatUsd(summary.total)}`}
             </button>

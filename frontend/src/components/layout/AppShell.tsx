@@ -1,5 +1,5 @@
-import { Suspense, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Suspense, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link, NavLink, Outlet, matchPath, useLocation } from 'react-router-dom'
 import { Avatar } from '@/components/ui/Avatar'
 import { Icon } from '@/components/ui/Icon'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -59,6 +59,55 @@ function SidebarNavGroup({ group, onNavigate }: { group: AccountNavGroup; onNavi
   )
 }
 
+function MobileAccountNav({ items, label, primaryCount }: { items: AccountNavItem[]; label: string; primaryCount: number }) {
+  const id = useId()
+  const { key, pathname } = useLocation()
+  const [openedAt, setOpenedAt] = useState<string>()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const open = openedAt === key
+  const more = items.slice(primaryCount)
+  const hasMore = more.length > 0
+  const moreIsActive = more.some((item) => item.to.startsWith('/') && matchPath({ path: item.to, end: item.end ?? false }, pathname))
+  const close = () => {
+    setOpenedAt(undefined)
+    trigger.current?.focus()
+  }
+
+  const renderLink = (item: AccountNavItem, primary: boolean) => {
+    const className = primary ? 'account-tabbar__link' : 'account-nav__link'
+    const contents = <><Icon name={item.icon} size={primary ? 20 : 18} /><span>{item.label}</span></>
+    return item.to.startsWith('http') ? (
+      <a key={item.to} href={item.to} className={className} target="_blank" rel="noreferrer">{contents}</a>
+    ) : (
+      <NavLink key={item.to} to={item.to} end={item.end} className={className} onClick={() => {
+        if (open) close()
+      }}>{contents}</NavLink>
+    )
+  }
+
+  return (
+    <nav className="account-tabbar" aria-label={label} style={{ '--tabs': Math.min(primaryCount, items.length) + Number(hasMore) } as CSSProperties}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault()
+          close()
+        }
+      }}>
+      {items.slice(0, primaryCount).map((item) => renderLink(item, true))}
+      {hasMore && <>
+        <button type="button" ref={trigger} className={`account-tabbar__link account-tabbar__toggle${moreIsActive ? ' is-active' : ''}`}
+          aria-expanded={open} aria-controls={id} onClick={() => setOpenedAt(open ? undefined : key)}>
+          <Icon name="menu" size={20} />
+          <span>More</span>
+        </button>
+        <div className="account-tabbar__more" id={id} hidden={!open}>
+          {more.map((item) => renderLink(item, false))}
+        </div>
+      </>}
+    </nav>
+  )
+}
+
 type AppShellProps = {
   brandTo: string
   /** Under the logo: "My account", "Administrator"... */
@@ -69,12 +118,13 @@ type AppShellProps = {
   aside?: ReactNode
   /** Customers get a basket button; staff don't. */
   showCart?: boolean
+  mobilePrimaryCount?: number
   /** Said to screen readers while a page loads. */
   loadingLabel: string
 }
 
 /** Header, sidebar (desktop) or tab bar (mobile), and the page: the frame for every signed-in area. */
-export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = false, loadingLabel }: AppShellProps) {
+export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = false, mobilePrimaryCount = nav.length, loadingLabel }: AppShellProps) {
   const { user } = useAuth()
   const handleSignOut = useSignOutAndLeave()
   const id = useId()
@@ -105,7 +155,7 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
                 <span className="account-user__name">{user.name}</span>
               </div>
             )}
-            <button type="button" className="btn btn--outline btn--sm" onClick={handleSignOut}>
+            <button type="button" className="btn btn--outline btn--sm" aria-label="Sign out" onClick={handleSignOut}>
               <Icon name="logout" size={16} />
               <span className="account-header__label">Sign out</span>
             </button>
@@ -169,23 +219,7 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
         </main>
       </div>
 
-      {!hasGroups && <nav className="account-tabbar" aria-label={navLabel} style={{ '--tabs': nav.length } as CSSProperties}>
-        {nav.map((item) => {
-          if ('items' in item) return null
-          const isExternal = item.to.startsWith('http://') || item.to.startsWith('https://')
-          return isExternal ? (
-            <a key={item.to} href={item.to} className="account-tabbar__link" target="_blank" rel="noreferrer">
-              <Icon name={item.icon} size={22} />
-              <span>{item.label}</span>
-            </a>
-          ) : (
-            <NavLink key={item.to} to={item.to} end={item.end} className="account-tabbar__link">
-              <Icon name={item.icon} size={22} />
-              <span>{item.label}</span>
-            </NavLink>
-          )
-        })}
-      </nav>}
+      {!hasGroups && <MobileAccountNav items={nav.filter((item): item is AccountNavItem => 'to' in item)} label={navLabel} primaryCount={mobilePrimaryCount} />}
     </div>
   )
 }

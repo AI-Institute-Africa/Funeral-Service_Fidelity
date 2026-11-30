@@ -29,12 +29,20 @@ export async function createOperationsCase({ type, ...data }: Omit<FuneralCase, 
   return toFuneralCase(saved)
 }
 
-export async function updateOperationsCase(
-  id: string,
-  data: Partial<FuneralCase> & { auditAction?: string; auditSummary?: string },
-): Promise<FuneralCase> {
-  // Using post with method override or patch
-  return patch<FuneralCase>(`/admin/operations/cases/${encodeURIComponent(id)}`, data)
+export type CaseEditRequest = Partial<Omit<FuneralCase, 'walletGoal'>> & {
+  walletGoal?: FuneralCase['walletGoal'] | null
+  expectedUpdatedAt: string
+  auditId: string
+  auditAction: string
+  auditSummary: string
+}
+
+export async function updateOperationsCase(id: string, { type, ...data }: CaseEditRequest): Promise<FuneralCase> {
+  const saved = await patch<SavedOperationCase>(`/admin/operations/cases/${encodeURIComponent(id)}`, { ...data, caseType: type })
+  if (saved?.id !== id || !saved.reference || !saved.updatedAt || !saved.caseType) {
+    throw new ApiError(502, 'case_edit_unconfirmed', 'The server response did not confirm the case update.')
+  }
+  return toFuneralCase(saved)
 }
 
 export async function createOperationsPolicy(data: Partial<PolicyApplication>): Promise<PolicyApplication> {
