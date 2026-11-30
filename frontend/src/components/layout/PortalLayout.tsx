@@ -1,5 +1,6 @@
+import { useMatch, useSearchParams } from 'react-router-dom'
 import { paths } from '@/config/routes'
-import { portalNav } from '@/config/site'
+import { portalNav, readOperationsSection } from '@/config/site'
 import { useAuth } from '@/features/auth'
 import { AppShell } from './AppShell'
 
@@ -11,15 +12,18 @@ const roleCopy = {
 /** Shell for the staff portal: the navigation depends on whether the person is an administrator or a provider. */
 export function PortalLayout() {
   const { user } = useAuth()
+  const operationsRoute = useMatch(paths.portalOperations)
+  const [search] = useSearchParams()
   const role = user?.role === 'provider' ? 'provider' : 'admin'
   const copy = roleCopy[role]
+  const currentSection = operationsRoute ? readOperationsSection(search) : undefined
 
   return (
     <AppShell
       brandTo={paths.provider}
       subtitle={copy.subtitle}
       navLabel="Staff portal"
-      nav={portalNav(role)}
+      nav={portalNav(role, currentSection)}
       aside={
         <div className="account-help">
           <p className="account-help__title">{copy.subtitle}</p>

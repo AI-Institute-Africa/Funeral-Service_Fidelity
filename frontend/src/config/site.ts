@@ -34,6 +34,36 @@ export const primaryNav: NavLink[] = [
 ]
 
 export type AccountNavItem = NavLink & { icon: IconName; end?: boolean }
+export type AccountNavGroup = {
+  label: string
+  icon: IconName
+  items: AccountNavItem[]
+  currentTo?: string
+}
+
+const operationsSections = {
+  dashboard: { label: 'Operations dashboard', icon: 'home' },
+  cases: { label: 'Funeral cases', icon: 'archive' },
+  policies: { label: 'Policy applications', icon: 'users' },
+  exhumations: { label: 'Exhumations', icon: 'archive' },
+  tokens: { label: 'Kuwana token charges', icon: 'wallet' },
+  catalogue: { label: 'Services & products', icon: 'bag' },
+  wallet: { label: 'Chema Wallet', icon: 'wallet' },
+  finance: { label: 'Quotations & payments', icon: 'file' },
+  reports: { label: 'Reports', icon: 'clock' },
+  audit: { label: 'Audit log', icon: 'clock' },
+} satisfies Record<string, Pick<AccountNavItem, 'label' | 'icon'>>
+
+export type OperationsSection = keyof typeof operationsSections
+
+export function readOperationsSection(search: URLSearchParams): OperationsSection {
+  const section = search.get('section')
+  return section && Object.hasOwn(operationsSections, section) ? section as OperationsSection : 'dashboard'
+}
+
+function operationsPath(section: OperationsSection) {
+  return section === 'dashboard' ? paths.portalOperations : `${paths.portalOperations}?section=${section}`
+}
 
 export const accountNav: AccountNavItem[] = [
   { label: 'Overview', to: paths.account, icon: 'home', end: true },
@@ -53,7 +83,7 @@ export const accountNav: AccountNavItem[] = [
 ]
 
 /** The portal's navigation: what each kind of staff member gets. */
-export function portalNav(role: 'admin' | 'provider'): AccountNavItem[] {
+export function portalNav(role: 'admin' | 'provider', currentSection?: OperationsSection): Array<AccountNavItem | AccountNavGroup> {
   const common: AccountNavItem[] = [
     { label: 'Overview', to: paths.provider, icon: 'home', end: true },
     { label: role === 'admin' ? 'Requests' : 'Assignments', to: paths.portalRequests, icon: 'chat' },
@@ -62,17 +92,17 @@ export function portalNav(role: 'admin' | 'provider'): AccountNavItem[] {
   if (role === 'provider') return common
   return [
     ...common,
-    { label: 'Operations dashboard', to: paths.portalOperations, icon: 'home' },
-    { label: 'Funeral cases', to: `${paths.portalOperations}?section=cases`, icon: 'archive' },
-    { label: 'Cash walk-ins', to: `${paths.portalOperations}?section=cases&type=cash-walk-in`, icon: 'plus' },
-    { label: 'Customers & policies', to: `${paths.portalOperations}?section=policies`, icon: 'users' },
-    { label: 'Services & products', to: `${paths.portalOperations}?section=catalogue`, icon: 'bag' },
+    {
+      label: 'Funeral operations',
+      icon: 'archive',
+      items: (Object.keys(operationsSections) as OperationsSection[]).map((section) => ({
+        ...operationsSections[section],
+        to: operationsPath(section),
+      })),
+      currentTo: currentSection && operationsPath(currentSection),
+    },
     { label: 'Funeral coordinator', to: paths.portalFuneralCases, icon: 'shield' },
-    { label: 'Quotations & payments', to: `${paths.portalOperations}?section=finance`, icon: 'file' },
-    { label: 'Chema Wallet (Operations)', to: 'http://localhost:3001', icon: 'wallet' },
-    { label: 'Chema Admin (Portal)', to: 'http://localhost:3001', icon: 'shield' },
-    { label: 'Reports', to: `${paths.portalOperations}?section=reports`, icon: 'clock' },
-    { label: 'Audit log', to: `${paths.portalOperations}?section=audit`, icon: 'clock' },
+    { label: 'Chema Admin Portal', to: 'http://localhost:3001', icon: 'shield' },
     { label: 'Policy import', to: paths.portalPolicyImport, icon: 'download' },
     { label: 'Activity', to: paths.portalActivity, icon: 'clock' },
     { label: 'Messaging', to: paths.portalMessaging, icon: 'chat' },

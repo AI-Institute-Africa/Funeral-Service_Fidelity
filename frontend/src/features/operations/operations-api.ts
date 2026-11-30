@@ -1,4 +1,5 @@
 import { get, post, patch } from '@/lib/http'
+import { ApiError } from '@/lib/api-error'
 import type {
   OperationsState,
   FuneralCase,
@@ -9,20 +10,39 @@ import type {
   AuditEntry,
 } from './data'
 
+type SavedOperationCase = Omit<FuneralCase, 'type'> & { caseType: FuneralCase['type'] }
+
+function toFuneralCase({ caseType, ...saved }: SavedOperationCase): FuneralCase {
+  return { ...saved, type: caseType }
+}
+
 export async function fetchOperationsState(): Promise<OperationsState> {
-  return get<OperationsState>('/admin/operations/state')
+  const state = await get<Omit<OperationsState, 'cases'> & { cases: SavedOperationCase[] }>('/admin/operations/state')
+  return { ...state, cases: state.cases.map(toFuneralCase) }
 }
 
-export async function createOperationsCase(data: Partial<FuneralCase>): Promise<FuneralCase> {
-  return post<FuneralCase>('/admin/operations/cases', data)
+export async function createOperationsCase({ type, ...data }: Omit<FuneralCase, 'reference'>): Promise<FuneralCase> {
+  const saved = await post<SavedOperationCase>('/admin/operations/cases', { ...data, caseType: type })
+  if (saved?.id !== data.id || !saved.reference || saved.caseType !== type) {
+    throw new ApiError(502, 'case_save_unconfirmed', 'The server response did not confirm this registration.')
+  }
+  return toFuneralCase(saved)
 }
 
-export async function updateOperationsCase(
-  id: string,
-  data: Partial<FuneralCase> & { auditAction?: string; auditSummary?: string },
-): Promise<FuneralCase> {
-  // Using post with method override or patch
-  return patch<FuneralCase>(`/admin/operations/cases/${encodeURIComponent(id)}`, data)
+export type CaseEditRequest = Partial<Omit<FuneralCase, 'walletGoal'>> & {
+  walletGoal?: FuneralCase['walletGoal'] | null
+  expectedUpdatedAt: string
+  auditId: string
+  auditAction: string
+  auditSummary: string
+}
+
+export async function updateOperationsCase(id: string, { type, ...data }: CaseEditRequest): Promise<FuneralCase> {
+  const saved = await patch<SavedOperationCase>(`/admin/operations/cases/${encodeURIComponent(id)}`, { ...data, caseType: type })
+  if (saved?.id !== id || !saved.reference || !saved.updatedAt || !saved.caseType) {
+    throw new ApiError(502, 'case_edit_unconfirmed', 'The server response did not confirm the case update.')
+  }
+  return toFuneralCase(saved)
 }
 
 export async function createOperationsPolicy(data: Partial<PolicyApplication>): Promise<PolicyApplication> {

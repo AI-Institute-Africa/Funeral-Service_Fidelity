@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Callout } from '@/components/ui/Callout'
+import { QueryState } from '@/components/ui/QueryState'
 import { Icon } from '@/components/ui/Icon'
 import { paths } from '@/config/routes'
 import { formatUsd } from '@/lib/format'
@@ -60,7 +61,11 @@ export function CartDrawer() {
           </button>
         </header>
 
-        {summary.lines.length === 0 && summary.unavailable.length === 0 ? (
+        {summary.isPending || summary.catalogueError ? (
+          <div className="drawer__empty">
+            <QueryState isPending={summary.isPending} error={summary.catalogueError} onRetry={summary.reloadCatalogue} noun="your basket prices" />
+          </div>
+        ) : summary.lines.length === 0 && summary.unavailable.length === 0 ? (
           <div className="drawer__empty">
             <span className="icon-tile icon-tile--lg">
               <Icon name="bag" size={24} />

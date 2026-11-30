@@ -23,6 +23,7 @@ export function AccountLayout() {
       subtitle="My account"
       navLabel="Account"
       nav={accountNav}
+      mobilePrimaryCount={4}
       aside={<HelpCard />}
       showCart
       loadingLabel="Loading your account…"
