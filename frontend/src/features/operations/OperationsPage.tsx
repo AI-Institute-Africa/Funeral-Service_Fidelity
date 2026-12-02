@@ -1822,9 +1822,23 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
                 onUpdateStepsAndLog={(nextSteps, nextLogbook, auditSummary, afterSave) =>
                   changeCase(item.id, 'Updated stage logbook', auditSummary, (current) => ({
                     ...current,
-                    stages: current.stages.map((entry) =>
-                      entry.id === stage.id ? { ...entry, steps: nextSteps, logbook: nextLogbook } : entry,
-                    ),
+                    stages: current.stages.map((entry) => {
+                      if (entry.id !== stage.id) return entry
+                      const allDone = nextSteps.length > 0 && nextSteps.every((s) => s.done)
+                      const anyDone = nextSteps.some((s) => s.done)
+                      const nextStatus = allDone
+                        ? 'completed'
+                        : anyDone && (entry.status === 'not-started' || entry.status === 'completed')
+                          ? 'in-progress'
+                          : entry.status
+                      return {
+                        ...entry,
+                        steps: nextSteps,
+                        logbook: nextLogbook,
+                        status: nextStatus,
+                        actualAt: allDone ? entry.actualAt || nowIso() : nextStatus === 'completed' ? entry.actualAt : undefined,
+                      }
+                    }),
                   }), afterSave)
                 }
               />

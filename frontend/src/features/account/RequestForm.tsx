@@ -19,6 +19,13 @@ const nextSteps = [
   'You can track every timeline milestone right here in the portal.',
 ]
 
+const exhumationNextSteps = [
+  'Our compliance officer verifies applicant identity, relationship proof, and the original grave record.',
+  'We coordinate written consent with the cemetery authority / landowner and apply for statutory permits (Ministry of Health, Council & ZRP).',
+  'Once permits are approved, we schedule the exhumation date, health inspector supervision, and hermetic zinc-lined transport.',
+  'You can track each permit and re-interment milestone in your portal and WhatsApp updates.',
+]
+
 type RequestFormProps = {
   initialKind?: RequestKind
   onClose: () => void
@@ -28,6 +35,9 @@ export function RequestForm({ initialKind = 'general', onClose }: RequestFormPro
   const { user } = useAuth()
   const [kind, setKind] = useState<RequestKind>(initialKind)
   const [message, setMessage] = useState('')
+  const [deceasedName, setDeceasedName] = useState('')
+  const [currentLocation, setCurrentLocation] = useState('')
+  const [destinationAddress, setDestinationAddress] = useState('')
   const [contact, setContact] = useState<ContactPreference>('whatsapp')
   const [messageError, setMessageError] = useState<string>()
   const [inviteLink, setInviteLink] = useState<string>('')
@@ -41,7 +51,18 @@ export function RequestForm({ initialKind = 'general', onClose }: RequestFormPro
     }
     setMessageError(undefined)
     create.mutate(
-      { kind, message: message.trim(), contactPreference: contact },
+      {
+        kind,
+        message: message.trim(),
+        contactPreference: contact,
+        ...(kind === 'exhumation'
+          ? {
+              ...(deceasedName.trim() ? { deceasedName: deceasedName.trim() } : {}),
+              ...(currentLocation.trim() ? { currentLocation: currentLocation.trim() } : {}),
+              ...(destinationAddress.trim() ? { destinationAddress: destinationAddress.trim() } : {}),
+            }
+          : {}),
+      },
       {
         onSuccess: async (data) => {
           try {
@@ -123,7 +144,7 @@ export function RequestForm({ initialKind = 'general', onClose }: RequestFormPro
         </div>
 
         <ol className="next-steps">
-          {nextSteps.map((step) => (
+          {(kind === 'exhumation' ? exhumationNextSteps : nextSteps).map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ol>
@@ -161,6 +182,56 @@ export function RequestForm({ initialKind = 'general', onClose }: RequestFormPro
         <Callout tone="info" icon="heart" role="status">
           We’re so sorry for your loss. You don’t need to write anything. An adviser will reach out immediately and initialize your WhatsApp coordination group.
         </Callout>
+      )}
+
+      {kind === 'exhumation' && (
+        <>
+          <Callout tone="info" icon="archive" role="status">
+            Exhumations follow statutory permit steps: proof of relationship, original burial record, cemetery/landowner consent, Ministry of Health &amp; ZRP permits, and destination re-interment arrangements.
+          </Callout>
+          <div className="field">
+            <label className="field__label" htmlFor="exhumation-deceased">
+              Name of deceased <small className="field__tag">Optional</small>
+            </label>
+            <input
+              id="exhumation-deceased"
+              type="text"
+              className="input"
+              maxLength={120}
+              value={deceasedName}
+              onChange={(event) => setDeceasedName(event.target.value)}
+              placeholder="e.g. Sekuru Tendai Moyo"
+            />
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="exhumation-current">
+              Current burial site / cemetery <small className="field__tag">Optional</small>
+            </label>
+            <input
+              id="exhumation-current"
+              type="text"
+              className="input"
+              maxLength={240}
+              value={currentLocation}
+              onChange={(event) => setCurrentLocation(event.target.value)}
+              placeholder="e.g. Warren Hills Cemetery, Harare (Section B)"
+            />
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="exhumation-destination">
+              Destination re-interment location <small className="field__tag">Optional</small>
+            </label>
+            <input
+              id="exhumation-destination"
+              type="text"
+              className="input"
+              maxLength={240}
+              value={destinationAddress}
+              onChange={(event) => setDestinationAddress(event.target.value)}
+              placeholder="e.g. Glen Forest Memorial Park, Harare"
+            />
+          </div>
+        </>
       )}
 
       <div className="field">
