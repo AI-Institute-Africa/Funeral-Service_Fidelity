@@ -22,6 +22,7 @@ import { getBoss } from '../lib/jobs/boss'
 import { PrismaAlertStore } from '../alerts/prismaStore'
 import { processOutboxJob } from '../alerts/outbox'
 import { recheckOutboxRow } from '../consent/recheck'
+import { withFidelitySolutionsLink } from '../cases/fidelitySolutionsDescription'
 import { ensureQueues, WHATSAPP_QUEUE_NAME, type SendJob } from '../alerts/queues'
 import { handleBaileysStatus, handleInboundText, isStartText, isStopText } from '../alerts/webhooks'
 import type { OutboxRow, SendResult } from '../alerts/types'
@@ -340,7 +341,7 @@ export async function syncCaseWhatsAppGroup(caseId: string): Promise<{ status: s
 
       await prisma.whatsAppCaseGroup.update({
         where: { id: record.id },
-        data: { status: 'ACTIVE', groupJid: created.id, error: null },
+        data: { status: 'ACTIVE', groupJid: created.id, error: null, solutionsDescriptionNextAttemptAt: new Date() },
       })
       await prisma.whatsAppCaseParticipant.updateMany({
         where: { id: { in: participants.map((participant) => participant.id) } },
@@ -553,6 +554,16 @@ export async function sendCaseWhatsAppMessage(jid: string, text: string, message
     const result = await sock.sendMessage(jid, { text, linkPreview: null }, { messageId })
     return Boolean(result?.key.id === messageId)
   })
+}
+
+export async function addFidelitySolutionsToDescription(jid: string): Promise<boolean> {
+  if (!env.alerts.enabled || !(await isWhatsAppEnabled())) return false
+  const sock = session?.sock
+  if (!sock?.ws.isOpen) return false
+  const current = (await sock.groupMetadata(jid)).desc ?? ''
+  const description = withFidelitySolutionsLink(current)
+  if (description !== current) await sock.groupUpdateDescription(jid, description)
+  return true
 }
 
 /** Consume the send-whatsapp queue. Different recipients progress concurrently; one recipient's messages stay in order. */

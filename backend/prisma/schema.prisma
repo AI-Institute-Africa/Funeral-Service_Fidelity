@@ -859,6 +859,7 @@ model WhatsAppCaseGroup {
   groupJid    String?                 @unique @map("group_jid")
   groupName   String                  @map("group_name")
   error       String?
+  solutionsDescriptionNextAttemptAt DateTime? @map("solutions_description_next_attempt_at")
   createdAt   DateTime                @default(now()) @map("created_at")
   updatedAt   DateTime                @updatedAt @map("updated_at")
 
@@ -866,6 +867,7 @@ model WhatsAppCaseGroup {
   participants WhatsAppCaseParticipant[]
 
   @@index([status, updatedAt])
+  @@index([solutionsDescriptionNextAttemptAt], map: "whatsapp_case_groups_solutions_description_due_idx")
   @@map("whatsapp_case_groups")
 }
 
