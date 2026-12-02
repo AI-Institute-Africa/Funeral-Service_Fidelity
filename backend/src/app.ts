@@ -5,10 +5,12 @@ import { requestLogger } from './middleware/requestLogger'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler'
 import healthRoute from './routes/healthRoute'
 import { createAlertsRuntime } from './alerts'
-import { loadSessionUser } from './middleware/session'
+import { loadSessionUser, requireAdminSession } from './middleware/session'
 import { createAuthRouter } from './routes/authRoutes'
 import { createPolicyRouter } from './routes/policyRoutes'
 import { createFuneralCaseRouter } from './routes/funeralCaseRoutes'
+import { createFuneralSurveyRouter } from './routes/funeralSurveyRoutes'
+import { createFuneralLivestreamRouter } from './routes/funeralLivestreamRoutes'
 import { createOperationsRouter } from './routes/operationsRoutes'
 import { createAssistantRouter } from './routes/assistantRoutes'
 import { createWhatsAppRouter } from './routes/whatsappRoutes'
@@ -16,7 +18,6 @@ import { createMemorialRouter } from './routes/memorialRoutes'
 import { createErpRouter } from './routes/erpRoutes'
 import { createAccessRouter } from './routes/accessRoutes'
 import { createConsentRouter } from './consent/routes'
-import { requireAdminSession } from './middleware/session'
 import { createMarketplaceRouter } from './routes/marketplaceRoutes'
 
 /** Async because the alerts runtime connects to the job queue before its routes can be mounted. */
@@ -49,6 +50,8 @@ export async function createApp() {
   app.use('/api/auth', authRouter)
   app.use('/api', createPolicyRouter())
   app.use('/api', createFuneralCaseRouter())
+  app.use('/api', createFuneralSurveyRouter())
+  app.use('/api', createFuneralLivestreamRouter())
   app.use('/api', createConsentRouter())
   app.use('/api/admin', requireAdminSession, createAccessRouter())
   app.use('/api/admin', createOperationsRouter())

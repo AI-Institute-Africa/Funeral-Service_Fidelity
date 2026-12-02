@@ -15,6 +15,7 @@ export const site = {
   logoLight: '/brand/logo-light.png',
   mark: '/brand/mark.png',
   markLight: '/brand/mark-light.png',
+  referAndEarnUrl: 'https://staffaffiliate.fidelitylife.co.zw/',
 }
 
 /** Fidelity Life Assurance of Zimbabwe's published contact details (fidelitylife.co.zw). */
@@ -75,6 +76,7 @@ export const accountNav: AccountNavItem[] = [
   { label: 'Family History', to: paths.accountFamilyHistory, icon: 'users' },
   { label: 'Records', to: paths.accountFuneralRecords, icon: 'archive' },
   { label: 'Chema Wallet', to: 'http://localhost:3005', icon: 'wallet' },
+  { label: 'Refer & Earn', to: site.referAndEarnUrl, icon: 'users' },
   { label: 'Coverage', to: paths.accountFuneralStreaming, icon: 'video' },
   { label: 'Funeral day', to: paths.accountProcession, icon: 'map' },
   { label: 'Estate', to: paths.accountEstate, icon: 'file' },

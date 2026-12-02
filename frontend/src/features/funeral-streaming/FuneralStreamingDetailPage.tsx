@@ -6,8 +6,6 @@ import { Icon } from '@/components/ui/Icon'
 import { StatusChip } from '@/components/ui/StatusChip'
 import { funeralRecordPath, paths } from '@/config/routes'
 import { useAuth } from '@/features/auth'
-import { sendAlerts, type PlanInput } from '@/features/alerts'
-import { normaliseInternationalPhone } from '@/lib/phone'
 import { statusLabels, statusTone, streamViewerForUser, type StreamStatus } from './data'
 import { funeralStreamingStore } from './store'
 import { useKuwanaTokens } from '@/features/account/tokens'
@@ -18,7 +16,7 @@ export default function FuneralStreamingDetailPage() {
   const { user } = useAuth()
   const [stream, setStream] = useState(() => funeralStreamingStore.get(id))
   const [msg, setMsg] = useState('')
-  const [invite, setInvite] = useState({ name: '', contact: '', consentForAlerts: false })
+  const [invite, setInvite] = useState({ name: '', contact: '' })
   const [replayOpened, setReplayOpened] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -49,7 +47,7 @@ export default function FuneralStreamingDetailPage() {
         <div className="card empty empty--large">
           <h1 className="panel__title">Sign in required to view coverage</h1>
           <p className="muted">
-            Please log in with your family credentials to watch the live funeral stream and anytime video on-demand replay.
+            Sign in to open the funeral coverage record.
           </p>
           <Link className="btn btn--primary" to={paths.login}>
             Sign In
@@ -64,37 +62,19 @@ export default function FuneralStreamingDetailPage() {
     window.setTimeout(() => setMsg(''), 2500)
   }
 
-  const notifyLive = () => {
-    const inputs: PlanInput[] = stream.viewers.flatMap((v): PlanInput[] => {
-      const phone = v.status === 'revoked' || !v.consentForAlerts ? null : normaliseInternationalPhone(v.contact)
-      return phone
-        ? [
-            {
-              event: 'stream.live',
-              recipient: { phone, consent: true },
-              payload: { name: v.name, deceased: stream.personName, link: window.location.href },
-              ref: `${stream.id}:live:${v.id}`,
-            },
-          ]
-        : []
-    })
-    void sendAlerts(inputs)
-  }
-
   const setStatus = (status: StreamStatus) => {
     if (!canManage) return
-    if (status === 'live' && stream.status !== 'live') notifyLive()
     const n = funeralStreamingStore.setStatus(stream.id, status)
     if (n) setStream(n)
-    flash(`Status changed to ${statusLabels[status]}.`)
+    flash(`Sample status changed to ${statusLabels[status]}.`)
   }
 
   const addViewer = (e: React.FormEvent) => {
     e.preventDefault()
     if (!canManage || !invite.name.trim() || !invite.contact.trim()) return
-    const n = funeralStreamingStore.addViewer(stream.id, invite.name.trim(), invite.contact.trim(), invite.consentForAlerts)
+    const n = funeralStreamingStore.addViewer(stream.id, invite.name.trim(), invite.contact.trim())
     if (n) setStream(n)
-    setInvite({ name: '', contact: '', consentForAlerts: false })
+    setInvite({ name: '', contact: '' })
     flash('Viewer invitation created and access granted.')
   }
 
@@ -111,7 +91,7 @@ export default function FuneralStreamingDetailPage() {
     }
   }
 
-  const isVideoPlayable = stream.status === 'live' || (stream.status === 'ended' && stream.recordingAvailable) || replayOpened
+  const isVideoPlayable = (stream.status === 'ended' && stream.recordingAvailable) || replayOpened
 
   return (
     <div className="page-stack fs-grid">
@@ -123,7 +103,7 @@ export default function FuneralStreamingDetailPage() {
           <Link className="btn btn--outline btn--sm" to={paths.accountFuneralStreaming}>
             All coverage
           </Link>
-          <StatusChip tone={statusTone[stream.status]}>{statusLabels[stream.status]}</StatusChip>
+          <StatusChip tone={statusTone[stream.status]}>Sample status: {statusLabels[stream.status]}</StatusChip>
           <span style={{ fontSize: '12px', color: '#16a34a', fontWeight: 600 }}>
             ● Logged-in VOD Access Active
           </span>
@@ -131,19 +111,16 @@ export default function FuneralStreamingDetailPage() {
         <PublicShareBar
           url={window.location.href}
           title={`Share funeral coverage for ${stream.personName}`}
-          message={`Join or watch the funeral service coverage for ${stream.personName}:`}
+          message={`Open the coverage record for ${stream.personName}:`}
           compact
         />
       </header>
 
       {msg && <Callout tone="success">{msg}</Callout>}
 
-      {/* Video on Demand Player Section */}
-      <section className="fs-player" aria-label="Funeral video on-demand player" style={{ background: '#090d16' }}>
+      <section className="fs-player" aria-label="Sample funeral replay player" style={{ background: '#090d16' }}>
         <div className="fs-player__badge">
-          <span className="fs-sim" style={{ background: stream.status === 'live' ? '#dc2626' : '#2563eb' }}>
-            {stream.status === 'live' ? '● LIVE BROADCAST' : 'ON-DEMAND REPLAY ARCHIVE'}
-          </span>
+          <span className="fs-sim">Sample replay</span>
         </div>
 
         {isVideoPlayable && (
@@ -151,7 +128,6 @@ export default function FuneralStreamingDetailPage() {
             <video
               ref={videoRef}
               controls
-              autoPlay={stream.status === 'live'}
               playsInline
               style={{
                 width: '100%',
@@ -191,23 +167,17 @@ export default function FuneralStreamingDetailPage() {
 
         {!isVideoPlayable && (
           <div className="fs-player__inner">
-            <Icon name={stream.status === 'scheduled' ? 'calendar' : 'alert'} size={42} />
+            <Icon name="video" size={42} />
             <h2 style={{ margin: 0, fontSize: 'var(--text-display-sm)', color: '#ffffff' }}>
-              {stream.status === 'scheduled' && 'Coverage is scheduled'}
-              {stream.status === 'unavailable' && 'Coverage unavailable'}
+              Replay preview
             </h2>
-            <p style={{ color: '#cbd5e1' }}>
-              {stream.status === 'scheduled'
-                ? `The live broadcast will commence at ${stream.date} ${stream.time}. Once concluded, you can re-watch the full recording anytime.`
-                : 'This event cannot be viewed right now.'}
-            </p>
             <div className="fs-actions" style={{ justifyContent: 'center' }}>
               <button
                 type="button"
                 className="btn btn--primary"
                 onClick={() => setReplayOpened(true)}
               >
-                Preview Archive Recording Now
+                Play sample recording
               </button>
             </div>
           </div>
@@ -244,7 +214,7 @@ export default function FuneralStreamingDetailPage() {
 
           {canManage && (
             <div className="fs-actions">
-              <span className="fs-note">Operations status controls:</span>
+              <span className="fs-note">Sample status controls</span>
               {(['scheduled', 'live', 'ended', 'unavailable'] as const).map((s) => (
                 <button
                   key={s}
@@ -291,7 +261,7 @@ export default function FuneralStreamingDetailPage() {
 
       {canManage && (
         <section className="card stack">
-          <p className="eyebrow">Invited-viewer access & WhatsApp alerts</p>
+          <p className="eyebrow">Invited-viewer access</p>
           <h2 className="panel__title">Viewer invitation and access management</h2>
           <form className="fs-form" onSubmit={addViewer}>
             <div className="split" style={{ gap: 'var(--space-3)' }}>
@@ -316,17 +286,9 @@ export default function FuneralStreamingDetailPage() {
                 />
               </label>
             </div>
-            <label className="fs-note">
-              <input
-                type="checkbox"
-                checked={invite.consentForAlerts}
-                onChange={(e) => setInvite({ ...invite, consentForAlerts: e.target.checked })}
-              />{' '}
-              Send instant WhatsApp alert when coverage goes live or replay is ready
-            </label>
             <div className="fs-actions">
               <button type="submit" className="btn btn--primary btn--sm">
-                Grant Viewer VOD Access & Send Alert
+                Grant viewer access
               </button>
             </div>
           </form>

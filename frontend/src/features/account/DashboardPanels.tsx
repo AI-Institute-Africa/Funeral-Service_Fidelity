@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '@/components/ui/Icon'
 import { PublicShareBar } from '@/components/ui/PublicShareBar'
 import { anchor, contributePath, paths } from '@/config/routes'
+import { site } from '@/config/site'
 import { chemaStore } from '@/features/chema-wallet/store'
 import { LinkPolicyForm } from './LinkPolicyForm'
 
@@ -65,6 +66,30 @@ export function NoPolicyCard() {
       </p>
       <LinkPolicyForm />
     </article>
+  )
+}
+
+export function ReferAndEarnCard() {
+  return (
+    <section className="card panel" aria-labelledby="refer-and-earn-title">
+      <div className="panel__head">
+        <h2 id="refer-and-earn-title" className="panel__title">
+          Refer &amp; Earn
+        </h2>
+        <span className="icon-tile">
+          <Icon name="users" size={20} />
+        </span>
+      </div>
+      <p className="muted">Join Fidelity’s referral programme to refer friends and earn rewards.</p>
+      <a
+        className="btn btn--primary btn--sm"
+        href={site.referAndEarnUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Open Refer &amp; Earn<span className="visually-hidden"> (opens in a new tab)</span>
+      </a>
+    </section>
   )
 }
 

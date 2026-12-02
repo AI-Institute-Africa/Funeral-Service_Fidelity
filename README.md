@@ -75,7 +75,17 @@ Development and deployment requirements are in [frontend/docs/development.md](fr
 
 Administrators can upload approved Excel policy workbooks using either supported layout. Signed-in customers can register policy-covered funeral cases or request walk-in coverage consultations; Fidelity administrators can assign coordinators. With explicit reporter consent, the WhatsApp bridge creates a private group for the verified contact and adds assigned Fidelity staff. Customers can invite relatives only after confirming their consent. Cases, assignments, group status, participant consent and audit events are stored server-side.
 
+The after-funeral survey is ready to send as soon as a case reaches Completed or Closed in Funeral Operations and its stages and tasks are finished. The WhatsApp bridge sends the invitation to the active, consented case group. The link accepts feedback for seven days after sending. Admins can review the status and responses under Survey results in the Case Workspace or expand the survey section in Funeral cases.
+
+To enable live invitations, apply the survey migration, rebuild and run the API and WhatsApp bridge, and set `FRONTEND_ORIGIN` to the family's public HTTPS app origin. Keep the application's signing secret consistent across both processes. Cases without a verified group wait for an active link to a group before any invitation is sent.
+
 Apply the Prisma migrations, provision the first administrator using the guarded `backend` `npm run admin:provision` command and the required `ADMIN_PHONE`, `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, and `ALLOW_ADMIN_PROVISIONING=I_UNDERSTAND` environment values, and configure live SMS before enabling customer access. WhatsApp group creation also requires a connected bridge paired to a dedicated Fidelity-owned number and an enabled sending setting. The bridge uses Baileys, an unofficial WhatsApp Web client; obtain explicit compliance approval before production deployment. Real groups are created only after the reporter's consent is recorded.
+
+### Funeral livestream coverage (CR-02)
+
+Customers request coverage from a registered funeral case and confirm they have the family's permission for a public broadcast. The assigned coordinator opens the request from **Funeral coordinator**. A coordinator with streaming edit access for the case’s branch can prepare a private RTMPS feed and verify the video and audio in OBS or another encoder. **Approve and go live** starts Facebook and YouTube. The existing WhatsApp bridge posts both watch links to the consented case group after both platforms report that the broadcast is live.
+
+Apply `npm run db:migrate` and `npm run db:generate` in `backend` before rolling out the API and WhatsApp bridge. Set the `FUNERAL_LIVE_*` backend environment variables listed in `backend/.env.example`. Use a Cloudflare Stream account with a Stream Write token, a Facebook Page ID and authorized Page token for `FidelityFuneral`, and OAuth credentials with offline access to the live-enabled `@flazimbabwe7256` YouTube channel. Enable the YouTube Data API v3 and use the `https://www.googleapis.com/auth/youtube` scope. Keep provider credentials in the deployment secret store. The configured WhatsApp bridge must be running with sending enabled and the family group active. Customers can submit requests while the platform connections are pending.
 
 ## Project layout
 

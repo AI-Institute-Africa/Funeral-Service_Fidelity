@@ -30,6 +30,7 @@ const PrivacyCentrePage = lazy(() => import('@/features/consent/PrivacyCentrePag
 const PortalUsersPage = lazy(() => import('@/features/admin/UsersPage'))
 const PortalAuditPage = lazy(() => import('@/features/admin/AuditPage'))
 const PortalFuneralCasesPage = lazy(() => import('@/features/operations/AdminCasesPage'))
+const FuneralFeedbackPage = lazy(() => import('@/features/funeral-feedback/FuneralFeedbackPage'))
 const AccountFuneralCasesPage = lazy(() => import('@/features/operations/FuneralCasesPage'))
 const LoginPage = lazy(() => import('@/features/account/LoginPage'))
 const SignupPage = lazy(() => import('@/features/account/SignupPage'))
@@ -74,6 +75,7 @@ export function App() {
             <RouteEffects />
             <CartDrawer />
             <Routes>
+              <Route path="/funeral-feedback" element={<FuneralFeedbackPage />} />
               <Route element={<HomeLayout />}>
                 <Route index element={<HomePage />} />
                 <Route path={`${paths.memorials}/:slug`} element={<MemorialPage />} />

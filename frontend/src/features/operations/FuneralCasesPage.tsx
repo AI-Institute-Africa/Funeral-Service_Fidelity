@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth'
 import {
   getMyFuneralCases,
   inviteCaseRelative,
+  requestLivestreamCoverage,
   uploadCaseDocument,
   type FuneralCaseRecord,
 } from './cases-api'
@@ -94,6 +95,22 @@ function FuneralCasesPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busyCaseId, setBusyCaseId] = useState('')
+  const [requestingCoverage, setRequestingCoverage] = useState('')
+
+  async function requestCoverage(event: FormEvent<HTMLFormElement>, caseId: string) {
+    event.preventDefault()
+    if (new FormData(event.currentTarget).get('publicBroadcastConsent') !== 'on') return
+    setError('')
+    setRequestingCoverage(caseId)
+    try {
+      const livestream = await requestLivestreamCoverage(caseId)
+      setCases((current) => current.map((item) => item.id === caseId ? { ...item, livestream } : item))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'The livestream request could not be submitted.')
+    } finally {
+      setRequestingCoverage('')
+    }
+  }
 
   const loadCases = async () => {
     try {
@@ -333,6 +350,24 @@ function FuneralCasesPage() {
                     </div>
                   </div>
                 </section>
+
+                {(item.livestream || !['CLOSED', 'COMPLETED'].includes(item.status)) && (
+                  <section className="cases__group">
+                    <h3>Funeral livestream coverage</h3>
+                    {item.livestream ? (
+                      <p role="status">
+                        {item.livestream.endedAt ? 'The livestream has ended.' : item.livestream.noticeSentAt ? 'The watch links were sent to your funeral WhatsApp group.' : item.livestream.liveAt ? 'The broadcast started. Your coordinator can confirm if you haven’t received the watch links.' : item.livestream.approvedAt ? 'Your coordinator approved the request. We’ll send the watch links when the broadcast is live.' : 'Request received. Your Fidelity coordinator will review it and check the audio and video before going live.'}
+                      </p>
+                    ) : (
+                      <form className="cases__invite" onSubmit={(event) => void requestCoverage(event, item.id)}>
+                        <p>Your coordinator will review your request. When the broadcast is live, the watch links will be sent to your funeral WhatsApp group.</p>
+                        {(!item.whatsappGroup || item.whatsappGroup.status === 'NOT_REQUESTED') && <p>Your coordinator will need to help you set up WhatsApp coordination before the broadcast can start.</p>}
+                        <label className="cases__consent"><input type="checkbox" name="publicBroadcastConsent" required /><span>I have permission from the family for Fidelity to broadcast this funeral publicly on Facebook and YouTube.</span></label>
+                        <button className="btn btn--primary" type="submit" disabled={Boolean(requestingCoverage)}>{requestingCoverage === item.id ? 'Submitting…' : 'Request livestream coverage'}</button>
+                      </form>
+                    )}
+                  </section>
+                )}
 
                 <section className="cases__group">
                   <h3>WhatsApp coordination</h3>

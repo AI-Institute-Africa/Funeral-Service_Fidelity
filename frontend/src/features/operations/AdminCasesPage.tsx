@@ -1,6 +1,10 @@
 import { RevealPhone } from '@/features/admin/RevealPhone'
 import { useEffect, useState } from 'react'
 import { Section } from '@/components/ui/Section'
+import { useAccess, useAuth } from '@/features/auth'
+import { can } from '@/features/auth/access'
+import { FuneralFeedbackResults } from '@/features/funeral-feedback/FuneralFeedbackResults'
+import { CoordinatorLivestreamPanel } from './CoordinatorLivestreamPanel'
 import {
   assignFuneralCase,
   getAdminFuneralCases,
@@ -12,11 +16,17 @@ import {
 import './cases.css'
 
 function AdminCasesPage() {
+  const { user } = useAuth()
+  const { access } = useAccess()
+  const canViewStream = can(access, 'stream', 'view')
+  const canEditStream = can(access, 'stream', 'edit')
   const [cases, setCases] = useState<FuneralCaseRecord[]>([])
   const [staff, setStaff] = useState<CaseStaff[]>([])
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [feedbackCase, setFeedbackCase] = useState('')
+  const [coverageCase, setCoverageCase] = useState('')
 
   const refresh = async () => {
     const [caseRows, staffRows] = await Promise.all([getAdminFuneralCases(), getCaseStaff()])
@@ -98,6 +108,32 @@ function AdminCasesPage() {
                   {item.whatsappGroup?.status === 'ACTIVE' && <span>Members: {item.whatsappGroup.participants.map((participant) => `${participant.name} (${participant.role.toLowerCase()})`).join(', ')}</span>}
                 </div>
               </div>
+              {item.livestream && (user?.id === item.assignedStaff?.id && canViewStream ? (
+                <details
+                  className="cases__feedback-disclosure"
+                  open={coverageCase === item.id}
+                  onToggle={(event) => {
+                    const isOpen = event.currentTarget.open
+                    setCoverageCase((current) => isOpen ? item.id : current === item.id ? '' : current)
+                  }}
+                >
+                  <summary>Funeral livestream request</summary>
+                  {coverageCase === item.id && <CoordinatorLivestreamPanel caseId={item.id} canEdit={canEditStream} />}
+                </details>
+              ) : (
+                <p>Livestream coverage requested. The assigned Fidelity coordinator can manage it with streaming permissions.</p>
+              ))}
+              <details
+                className="cases__feedback-disclosure"
+                open={feedbackCase === item.id}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open
+                  setFeedbackCase((current) => isOpen ? item.id : current === item.id ? '' : current)
+                }}
+              >
+                <summary>After-funeral survey results</summary>
+                {feedbackCase === item.id && <FuneralFeedbackResults caseId={item.id} />}
+              </details>
             </article>
           ))}
         </div>

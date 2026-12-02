@@ -84,7 +84,7 @@ function CreateGateNotice({ inviteCodeInput, setInviteCodeInput, inviteError, on
         Create an account or enter an invitation code to create new digital memories
       </p>
       <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
-        You can explore and play everything on this page freely. To generate AI music, create videos, or host a livestream, please create an account or use an invitation from the account holder.
+        You can explore and play everything on this page freely. To generate AI music or create videos, please create an account or use an invitation from the account holder.
       </p>
       <div className="cluster">
         <Link className="btn btn--primary btn--sm" to={`${paths.signup}?next=${encodeURIComponent(paths.digitalServices)}`}>
@@ -274,7 +274,7 @@ export default function DigitalServicesPage() {
             <Callout tone="success">
               <strong>Creation unlocked</strong>{' '}
               {user
-                ? `Signed in as ${user.name}. You can create AI music, videos, livestreaming links, and invite family & friends using the share link below.`
+                ? `Signed in as ${user.name}. You can create AI music and videos, and invite family & friends using the share link below.`
                 : `Unlocked via invitation (${inviteParam}${hostParam ? ` · Hosted by ${hostParam}` : ''}). You can explore and create digital memories below.`}
             </Callout>
 
@@ -283,7 +283,7 @@ export default function DigitalServicesPage() {
               <PublicShareBar
                 title="Share Digital Services Invitation Link"
                 url={shareUrl}
-                message="You are invited to create digital memories (AI music, videos, livestreaming, and flowers) on Fidelity Life Digital Services:"
+                message="You are invited to create digital memories (AI music, videos, and flowers) on Fidelity Life Digital Services:"
               />
             </div>
           </div>
@@ -449,15 +449,11 @@ export default function DigitalServicesPage() {
         <div className="grid grid--2" style={{ gap: '1.5rem' }}>
           <article className="card stack">
             <p className="eyebrow">📡 Funeral Livestreaming</p>
-            <h2 style={{ margin: 0 }}>Broadcast &amp; watch live coverage</h2>
+            <h2 style={{ margin: 0 }}>Request funeral livestream coverage</h2>
             <p className="muted">
-              Allow relatives at home and in the diaspora to join the funeral service live, share condolences, and replay recorded coverage.
+              Request coverage from your funeral case. Fidelity shares the watch links in the case’s WhatsApp group when the broadcast is live.
             </p>
-            <div className="cluster">
-              <Link className="btn btn--primary" to={user ? paths.accountFuneralStreaming : `${paths.signup}?next=${encodeURIComponent(paths.accountFuneralStreaming)}`}>
-                {user ? 'Open Live Funeral Coverage' : 'Create account to host Livestream'}
-              </Link>
-            </div>
+            <div className="cluster"><Link className="btn btn--primary" to={paths.accountFuneralCases}>Request livestream coverage</Link></div>
           </article>
 
           <article className="card stack">

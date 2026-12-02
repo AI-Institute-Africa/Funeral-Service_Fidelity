@@ -14,9 +14,11 @@ import { timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
 import { env } from '../config/env'
 import { stopBoss } from '../lib/jobs/boss'
+import { startFuneralSurveyDelivery } from '../cases/funeralSurvey'
+import { deliverDueLivestreamNotice, pollCaseWork } from '../cases/funeralLivestream'
 import {
   getBridgeHealth, getConnectionStatus, reconnectSession, recoverSession, registerQueueWorker, shutdown, startSession, stopSession,
-  syncCaseWhatsAppGroup,
+  sendCaseWhatsAppMessage, syncCaseWhatsAppGroup,
 } from './manager'
 
 const { bridgeSecret: SECRET, bridgePort: PORT } = env.alerts.whatsapp
@@ -89,10 +91,14 @@ async function main() {
   console.log('[whatsapp/bridge] Starting Fidelity WhatsApp bridge...')
   await recoverSession()
   await registerQueueWorker()
+  const stopSurveyDelivery = startFuneralSurveyDelivery(sendCaseWhatsAppMessage)
+  const stopLivestreamNotices = pollCaseWork(() => deliverDueLivestreamNotice(sendCaseWhatsAppMessage), 'WhatsApp livestream delivery')
   server.listen(PORT, '127.0.0.1', () => console.log(`[whatsapp/bridge] Control server on 127.0.0.1:${PORT}`))
 
   const stop = async (signal: string) => {
     console.log(`[whatsapp/bridge] ${signal} received, shutting down...`)
+    stopSurveyDelivery()
+    stopLivestreamNotices()
     server.close()
     await shutdown()
     await stopBoss(10)

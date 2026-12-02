@@ -817,11 +817,39 @@ model FuneralCase {
   policy                PolicyRecord?        @relation(fields: [policyNumber], references: [policyNumber], onDelete: Restrict)
   whatsappGroup         WhatsAppCaseGroup?
   whatsappParticipants  WhatsAppCaseParticipant[]
+  livestream            FuneralLivestream?
 
   @@index([reporterUserId, createdAt])
   @@index([status, createdAt])
   @@index([assignedStaffUserId, status])
   @@map("funeral_cases")
+}
+
+model FuneralLivestream {
+  caseId               String    @id @map("case_id") @db.Uuid
+  requestedAt          DateTime  @default(now()) @map("requested_at")
+  approvedAt           DateTime? @map("approved_at")
+  approvedByUserId     String?   @map("approved_by_user_id") @db.Uuid
+  relayInputId         String?   @map("relay_input_id")
+  facebookVideoId      String?   @map("facebook_video_id")
+  youtubeBroadcastId   String?   @map("youtube_broadcast_id")
+  youtubeStreamId      String?   @map("youtube_stream_id")
+  facebookWatchUrl     String?   @map("facebook_watch_url")
+  youtubeWatchUrl      String?   @map("youtube_watch_url")
+  liveAt               DateTime? @map("live_at")
+  endedAt              DateTime? @map("ended_at")
+  publishDeadline      DateTime? @map("publish_deadline")
+  publishNextAttemptAt DateTime? @map("publish_next_attempt_at")
+  publishError         String?   @map("publish_error")
+  noticeNextAttemptAt  DateTime? @map("notice_next_attempt_at")
+  noticeSentAt         DateTime? @map("notice_sent_at")
+  noticeError          String?   @map("notice_error")
+
+  funeralCase FuneralCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([publishNextAttemptAt])
+  @@index([noticeNextAttemptAt])
+  @@map("funeral_livestreams")
 }
 
 model WhatsAppCaseGroup {
@@ -936,7 +964,43 @@ model OperationCase {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
+  survey          FuneralSurvey?
+
   @@map("operation_cases")
+}
+
+model FuneralSurvey {
+  id            String   @id @default(uuid()) @db.Uuid
+  caseId        String   @unique @map("case_id")
+  scheduledAt   DateTime @map("scheduled_at")
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  sentAt        DateTime? @map("sent_at")
+  expiresAt     DateTime? @map("expires_at")
+  lastError     String?  @map("last_error")
+
+  funeralCase OperationCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  responses   FuneralSurveyResponse[]
+
+  @@index([nextAttemptAt])
+  @@map("funeral_surveys")
+}
+
+model FuneralSurveyResponse {
+  id           String   @id @default(uuid()) @db.Uuid
+  surveyId     String   @map("survey_id") @db.Uuid
+  submissionId String  @map("submission_id") @db.Uuid
+  overall      Int
+  communication Int?
+  care         Int?
+  coordination Int?
+  comment      String?
+  submittedAt  DateTime @default(now()) @map("submitted_at")
+
+  survey FuneralSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, submissionId])
+  @@index([surveyId, submittedAt])
+  @@map("funeral_survey_responses")
 }
 
 model OperationPolicy {

@@ -545,6 +545,16 @@ async function sendRow(row: OutboxRow): Promise<SendResult> {
   })
 }
 
+export async function sendCaseWhatsAppMessage(jid: string, text: string, messageId: string): Promise<boolean> {
+  if (!env.alerts.enabled || !(await isWhatsAppEnabled())) return false
+  return paced(async () => {
+    const sock = session?.sock
+    if (!sock?.ws.isOpen) return false
+    const result = await sock.sendMessage(jid, { text, linkPreview: null }, { messageId })
+    return Boolean(result?.key.id === messageId)
+  })
+}
+
 /** Consume the send-whatsapp queue. Different recipients progress concurrently; one recipient's messages stay in order. */
 export async function registerQueueWorker(): Promise<void> {
   const boss = await getBoss('fidelity-whatsapp')

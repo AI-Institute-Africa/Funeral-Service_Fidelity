@@ -87,6 +87,7 @@ export const pageTitles: Record<string, string> = {
   [paths.portalOperations]: 'Funeral operations | Staff portal | Fidelity Life Assurance of Zimbabwe',
   [paths.portalPolicyImport]: 'Policy import | Staff portal | Fidelity Life Assurance of Zimbabwe',
   [paths.portalFuneralCases]: 'Funeral cases | Staff portal | Fidelity Life Assurance of Zimbabwe',
+  '/funeral-feedback': 'After-funeral survey | Fidelity Life Assurance of Zimbabwe',
   [paths.portalUsers]: 'Users and roles | Staff portal | Fidelity Life Assurance of Zimbabwe',
   [paths.portalConsent]: 'Consent register | Staff portal | Fidelity Life Assurance of Zimbabwe',
   [paths.consent]: 'Your privacy choices | Fidelity Life Assurance of Zimbabwe',

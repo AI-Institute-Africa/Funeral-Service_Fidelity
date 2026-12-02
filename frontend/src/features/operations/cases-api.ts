@@ -17,6 +17,24 @@ export type TrackingEventRecord = {
   at: string | null
 }
 
+export type LivestreamCoverage = {
+  requestedAt: string
+  approvedAt: string | null
+  liveAt: string | null
+  endedAt: string | null
+  noticeSentAt: string | null
+}
+
+export type CoordinatorLivestream = LivestreamCoverage & {
+  relayConfigured: boolean
+  publishingConfigured: boolean
+  groupReady: boolean
+  feedPrepared: boolean
+  publishing: boolean
+  publishError: string | null
+  noticeError: string | null
+}
+
 export type FuneralCaseRecord = {
   id: string
   reference: string
@@ -41,6 +59,7 @@ export type FuneralCaseRecord = {
   stages?: CaseStage[]
   documents?: CaseDocumentRecord[]
   trackingEvents?: TrackingEventRecord[]
+  livestream?: LivestreamCoverage | null
   whatsappGroup: {
     status: string
     error: string | null
@@ -78,6 +97,17 @@ export const retryCaseWhatsAppGroup = (caseId: string) =>
   post<{ status: string; error: string | null }>(`/admin/funeral-cases/${encodeURIComponent(caseId)}/whatsapp/retry`, {})
 export const inviteCaseRelative = (caseId: string, input: { name: string; relationship: string; phoneNumber: string; confirmsConsent: true }) =>
   post<{ status: string }>(`/me/funeral-cases/${encodeURIComponent(caseId)}/participants`, input)
+
+export const requestLivestreamCoverage = (caseId: string) =>
+  post<LivestreamCoverage>(`/me/funeral-cases/${encodeURIComponent(caseId)}/livestream`, { publicBroadcastConsent: true })
+
+const staffLivestreamPath = (caseId: string) => `/admin/funeral-cases/${encodeURIComponent(caseId)}/livestream`
+export const getCoordinatorLivestream = (caseId: string) => get<CoordinatorLivestream>(staffLivestreamPath(caseId))
+export const prepareLivestreamFeed = (caseId: string) =>
+  post<{ server: string; streamKey: string }>(`${staffLivestreamPath(caseId)}/prepare`, {}, { timeoutMs: 20_000 })
+export const approveLivestream = (caseId: string) =>
+  post<LivestreamCoverage>(`${staffLivestreamPath(caseId)}/approve`, { audioChecked: true, videoChecked: true }, { timeoutMs: 20_000 })
+export const endLivestream = (caseId: string) => post<void>(`${staffLivestreamPath(caseId)}/end`, {}, { timeoutMs: 25_000 })
 
 export const uploadCaseDocument = (
   caseId: string,

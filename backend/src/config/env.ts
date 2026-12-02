@@ -26,6 +26,16 @@ export const env = {
   frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:3000',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX || 5),
   queueSchema: process.env.PGBOSS_SCHEMA || 'pgboss',
+  livestream: {
+    cloudflareAccountId: process.env.FUNERAL_LIVE_CLOUDFLARE_ACCOUNT_ID || '',
+    cloudflareToken: process.env.FUNERAL_LIVE_CLOUDFLARE_TOKEN || '',
+    facebookPageId: process.env.FUNERAL_LIVE_FACEBOOK_PAGE_ID || '',
+    facebookPageToken: process.env.FUNERAL_LIVE_FACEBOOK_PAGE_TOKEN || '',
+    youtubeChannelId: process.env.FUNERAL_LIVE_YOUTUBE_CHANNEL_ID || '',
+    youtubeClientId: process.env.FUNERAL_LIVE_YOUTUBE_CLIENT_ID || '',
+    youtubeClientSecret: process.env.FUNERAL_LIVE_YOUTUBE_CLIENT_SECRET || '',
+    youtubeRefreshToken: process.env.FUNERAL_LIVE_YOUTUBE_REFRESH_TOKEN || '',
+  },
   alerts: {
     /** Master kill switch. Nothing is sent, and no worker runs, unless this is true. */
     enabled: process.env.ALERTS_ENABLED === 'true',

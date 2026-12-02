@@ -84,7 +84,7 @@ export function DigitalServicesSection() {
         title="Explore AI memorial music, tribute videos, livestreaming & digital flowers."
       />
       <p className="muted" style={{ textAlign: 'center', maxWidth: '68ch', margin: '-0.75rem auto 1.5rem' }}>
-        Explore everything freely right here. When you are ready to create your own AI memorial music, video, or livestream, create an account or use an invitation from the account holder.
+        Explore digital tributes and funeral coverage. Create an account or use an invitation from the account holder to create memorial music and videos.
       </p>
 
       <div className="grid grid--2" style={{ gap: '1.25rem' }}>
@@ -191,18 +191,11 @@ export function DigitalServicesSection() {
             <p className="tiny-label" style={{ margin: 0 }}>📡 Funeral Livestreaming</p>
             <StatusChip tone="info">Diaspora &amp; Family</StatusChip>
           </div>
-          <h3>Live chapel &amp; graveside coverage with recorded replay</h3>
+          <h3>Request funeral livestream coverage</h3>
           <p className="muted">
-            Share private livestream links with relatives abroad so nobody misses the service, hymns, or final farewell.
+            Request coverage from your funeral case. Fidelity shares the watch links in the case’s WhatsApp group when the broadcast is live.
           </p>
-          <div className="cluster">
-            <Link className="btn btn--primary btn--sm" to={paths.digitalServices}>
-              Explore Digital Services
-            </Link>
-            <Link className="btn btn--outline btn--sm" to={user ? paths.accountFuneralStreaming : `${paths.signup}?next=${encodeURIComponent(paths.accountFuneralStreaming)}`}>
-              {user ? 'Manage Livestream' : 'Create account to host Livestream'}
-            </Link>
-          </div>
+          <div className="cluster"><Link className="btn btn--primary btn--sm" to={paths.accountFuneralCases}>Request livestream coverage</Link></div>
         </article>
       </div>
     </Section>
