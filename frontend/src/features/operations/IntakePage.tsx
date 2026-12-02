@@ -271,7 +271,7 @@ function IntakePage() {
               <ServiceChecklist selected={selectedServices} onChange={toggleService} />
               <label className="intake__consent">
                 <input type="checkbox" name="whatsappConsent" />
-                <span>I agree that Fidelity may create a private WhatsApp group with my verified number and assigned Fidelity staff to coordinate this case. I understand this shares the case group with its members and I can ask Fidelity to close it.</span>
+                <span>I agree that Fidelity may create a private WhatsApp group with my verified number and assigned Fidelity staff to coordinate this case. I understand this shares the case group with its members and I can ask Fidelity to close it. This tick is only for this case. It does not sign you or anyone else up for adverts.</span>
               </label>
               <p className="intake__fine-print">Relatives are not added automatically. You may invite a relative after the case is registered only after confirming that person has agreed to join the group.</p>
               <button className="btn btn--primary" type="submit" disabled={busy}>

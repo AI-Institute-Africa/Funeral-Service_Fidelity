@@ -4,6 +4,9 @@
  * exhumation updates, Chema Wallet submissions, and dual-party notifications (Customer + Management).
  */
 
+import { normaliseInternationalPhone } from '../alerts/shared/phone'
+import { permitCovers, type ConsentPermit } from '../consent/permit'
+
 export interface WhatsAppSendResult {
   ok: boolean
   queued?: boolean
@@ -43,6 +46,11 @@ export type WhatsAppAlertKind =
   | 'admin.new_case_alert'
   | 'admin.chema_submission'
   | 'custom'
+  // Advert-class kinds: refused unless the caller holds a consent permit for this exact person and channel.
+  | 'campaign.advert'
+  | 'campaign.deal'
+  | 'campaign.partner'
+  | 'campaign.research'
 
 const GATEWAY_BASE = process.env.WHATSAPP_GATEWAY_BASE_URL || 'http://localhost:3030'
 const GATEWAY_SEND_URL = `${GATEWAY_BASE}/send`
@@ -269,7 +277,11 @@ export async function sendWhatsAppAlert(
   phone: string,
   kind: WhatsAppAlertKind,
   payload: Record<string, string | number | undefined> = {},
+  options: { permit?: ConsentPermit } = {},
 ): Promise<WhatsAppSendResult> {
+  if (kind.startsWith('campaign.') && !permitCovers(options.permit, normaliseInternationalPhone(phone) ?? phone, 'WHATSAPP')) {
+    return { ok: false, error: 'Advert messages are sent only after the consent check passes.' }
+  }
   let message = ''
 
   switch (kind) {

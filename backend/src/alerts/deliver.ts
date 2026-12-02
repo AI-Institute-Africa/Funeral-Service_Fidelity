@@ -1,3 +1,5 @@
+import { authoriseMarketing, hasIdentityAndExit } from '../consent/check'
+import type { ConsentStore } from '../consent/types'
 import { normaliseInternationalPhone } from './shared/phone'
 import { renderAlert } from './shared/templates'
 import { inQuietHours, quietHoursEnd, URGENT } from './quiet'
@@ -15,6 +17,8 @@ export interface DeliverDeps {
   now?: () => Date
   /** Hands a queued row to the job queue (pg-boss). Omit in tests that only check the guards. */
   enqueue?: (row: OutboxRow) => Promise<void>
+  /** The consent register. Without it, advert-class messages are blocked rather than sent unchecked. */
+  consent?: ConsentStore
 }
 
 export interface DeliverOutcome {
@@ -49,7 +53,20 @@ export async function deliverAlert(deps: DeliverDeps, input: DeliverInput): Prom
   if (!to) return { row: await blocked('invalid phone number') }
   if (await store.isOptedOut(input.channel, to)) return { row: await blocked('recipient opted out') }
 
-  if (THIRD_PARTY.has(input.event)) {
+  let consentRecordId: string | undefined
+  if (input.marketing) {
+    // Advert-class: the register decides, not the opt-in preferences or a one-off choice. Fail closed if it is unavailable.
+    if (!deps.consent) return { row: await blocked('consent register unavailable') }
+    // Every advert names Fidelity and says how to stop; producers cannot forget it.
+    if (!hasIdentityAndExit(base.body)) base.body = `${base.body}
+Fidelity Life Assurance. Reply STOP to opt out.`
+    const { result } = await authoriseMarketing({ store: deps.consent }, {
+      phone: to, channel: input.channel === 'sms' ? 'SMS' : 'WHATSAPP', purpose: input.marketing.purpose,
+      body: base.body, campaignId: input.marketing.campaignId, now,
+    })
+    if (!result.allowed) return { row: await blocked(`consent check failed at step ${result.step}: ${result.reason}`) }
+    consentRecordId = result.consentRecordId
+  } else if (THIRD_PARTY.has(input.event)) {
     if (!input.thirdPartyConsent) return { row: await blocked('no consent recorded') }
   } else if (!input.explicitChoice) {
     const enabled = input.userId ? await store.isEnabled(input.userId, input.event, input.channel) : false
@@ -60,7 +77,10 @@ export async function deliverAlert(deps: DeliverDeps, input: DeliverInput): Prom
 
   let scheduledFor = input.sendAt ?? now
   if (!URGENT.has(input.event) && inQuietHours(scheduledFor)) scheduledFor = quietHoursEnd(scheduledFor)
-  const queued = await store.insert({ ...base, status: 'queued', scheduledFor })
+  const queued = await store.insert({
+    ...base, status: 'queued', scheduledFor,
+    ...(input.marketing ? { marketingPurpose: input.marketing.purpose, consentRecordId, campaignId: input.marketing.campaignId } : {}),
+  })
   if (!deps.enqueue) return { row: queued }
   try {
     await deps.enqueue(queued)

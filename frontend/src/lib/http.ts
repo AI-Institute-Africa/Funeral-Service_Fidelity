@@ -97,6 +97,9 @@ export const get = <T>(path: string, options: RequestOptions = {}) => request<T>
 export const post = <T>(path: string, body: unknown, options: RequestOptions = {}) =>
   request<T>('POST', path, body, options)
 
+export const put = <T>(path: string, body: unknown, options: RequestOptions = {}) =>
+  request<T>('PUT', path, body, options)
+
 export const patch = <T>(path: string, body: unknown, options: RequestOptions = {}) =>
   request<T>('PATCH', path, body, options)
 

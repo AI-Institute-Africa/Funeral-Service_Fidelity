@@ -12,7 +12,9 @@ import {
 } from '../lib/fallbackPortalStore'
 import { prisma } from '../lib/prisma'
 import { rateLimit } from '../middleware/rateLimit'
-import { clearSessionCookie, requireSession, setSessionCookie } from '../middleware/session'
+import { clearSessionCookie, createStepToken, requireSession } from '../middleware/session'
+import { startSession, revokeSession } from '../security/sessions'
+import { createMfaRouter, MFA_CHALLENGE_PURPOSE } from './mfaRoutes'
 
 const OTP_TTL_MS = 5 * 60_000
 const OTP_RESEND_MS = 60_000
@@ -30,7 +32,7 @@ function normaliseName(name: string): { firstName: string; lastName: string } {
   return { firstName: parts[0] ?? '', lastName: parts.slice(1).join(' ') || '-' }
 }
 
-async function publicUser(userId: string) {
+export async function publicUser(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: { customerProfile: true, adminProfile: true },
@@ -153,7 +155,17 @@ export function createAuthRouter(): Router {
         })
         return
       }
-      setSessionCookie(res, { userId: account.id, role: account.role })
+      if (account.role === 'ADMIN') {
+        // Staff are not signed in yet: the one-time code is step one, an authenticator code is step two.
+        const enrolled = await prisma.staffMfa.findFirst({ where: { userId: account.id, enabledAt: { not: null } }, select: { userId: true } })
+        res.json({
+          mfaRequired: true,
+          enrol: !enrolled,
+          challenge: createStepToken({ userId: account.id }, MFA_CHALLENGE_PURPOSE, 5 * 60),
+        })
+        return
+      }
+      await startSession(req, res, { userId: account.id, role: account.role, mfa: false })
       const user = await publicUser(account.id)
       if (!user) {
         res.status(401).json({ code: 'unauthenticated', message: 'Sign in to continue.' })
@@ -198,7 +210,7 @@ export function createAuthRouter(): Router {
       })
       const userId = created.id
       const userRole: 'CUSTOMER' | 'ADMIN' = created.role
-      setSessionCookie(res, { userId, role: userRole })
+      await startSession(req, res, { userId, role: userRole, mfa: false })
       const response = await publicUser(userId)
 
       // Dual WhatsApp notifications for new registration (Customer + Fidelity Management)
@@ -219,10 +231,14 @@ export function createAuthRouter(): Router {
     }
   })
 
-  router.post('/signout', (_req, res) => {
+  router.post('/signout', async (req, res) => {
+    // Revoke the session row too, so a copied cookie stops working immediately.
+    if (req.sessionUser?.sid) await revokeSession(req.sessionUser.sid).catch(() => {})
     clearSessionCookie(res)
     res.sendStatus(204)
   })
+
+  router.use(createMfaRouter(publicUser))
 
   router.get('/me', requireSession, async (req, res, next) => {
     try {

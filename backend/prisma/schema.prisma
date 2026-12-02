@@ -11,6 +11,120 @@ enum UserRole {
   ADMIN
 }
 
+/// Staff roles from CR-00. A user holds one or more, each optionally limited to a branch.
+enum StaffRole {
+  SUPER_ADMIN
+  BRANCH_MANAGER
+  FUNERAL_OPERATIONS
+  FUNERAL_DIRECTOR
+  STREAMING_OPERATOR
+  FLEET_MANAGER
+  DRIVER
+  STORES_CLERK
+  FINANCE
+  MARKETING
+  CUSTOMER_SERVICE
+  PRIVACY_OFFICER
+  MANAGEMENT_VIEWER
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  assignments    UserRoleAssignment[]
+  funeralCases   FuneralCase[]
+  operationCases OperationCase[]
+
+  @@map("branches")
+}
+
+/// branchId null means the role applies across all branches.
+model UserRoleAssignment {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  role      StaffRole
+  branchId  String?   @map("branch_id") @db.Uuid
+  grantedBy String?   @map("granted_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch    Branch?   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, role, branchId])
+  @@index([userId])
+  @@map("user_role_assignments")
+}
+
+/// One row per signed-in browser. A cookie only works while its row exists, is not revoked and is not idle.
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  /// True once the second step has been passed. Staff sessions without it are never accepted.
+  mfa        Boolean   @default(false)
+  ip         String?
+  userAgent  String?   @map("user_agent")
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+/// Authenticator-app enrolment for staff. The secret is encrypted with MFA_ENCRYPTION_KEY.
+model StaffMfa {
+  userId         String    @id @map("user_id") @db.Uuid
+  secretEnc      String    @map("secret_enc")
+  enabledAt      DateTime? @map("enabled_at")
+  /// Highest time step already used, so a code cannot be replayed.
+  lastUsedStep   Int?      @map("last_used_step")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("staff_mfa")
+}
+
+model RecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recovery_codes")
+}
+
+/// Append-only, hash-chained audit trail. UPDATE and DELETE are blocked by database triggers.
+model AuditEvent {
+  seq        BigInt   @id @default(autoincrement())
+  at         DateTime @default(now())
+  actorId    String?  @map("actor_id")
+  actorRole  String?  @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  reason     String?
+  detail     Json?
+  ip         String?
+  prevHash   String   @map("prev_hash")
+  hash       String
+
+  @@index([entityType, entityId])
+  @@index([actorId, at])
+  @@map("audit_events")
+}
+
 enum QuotationStatus {
   PENDING
   REVIEWED
@@ -144,6 +258,11 @@ model User {
   funeralCasesCreated FuneralCase[] @relation("FuneralCaseReporter")
   funeralCasesAssigned FuneralCase[] @relation("FuneralCaseAssignee")
   whatsappParticipantsAdded WhatsAppCaseParticipant[] @relation("WhatsAppParticipantAddedBy")
+  roleAssignments   UserRoleAssignment[]
+  sessions          Session[]
+  staffMfa          StaffMfa?
+  recoveryCodes     RecoveryCode[]
+  consentInvites    ConsentInvite[]
 
   @@map("users")
 }
@@ -526,6 +645,10 @@ model AlertOutbox {
   attempts          Int               @default(0)
   error             String?
   blockedReason     String?           @map("blocked_reason")
+  /// Set for advert-class messages: re-checked against the consent register at the moment of sending.
+  marketingPurpose  String?           @map("marketing_purpose")
+  consentRecordId   String?           @map("consent_record_id")
+  campaignId        String?           @map("campaign_id")
   dedupeKey         String            @map("dedupe_key")
   scheduledFor      DateTime          @map("scheduled_for")
   createdAt         DateTime          @default(now()) @map("created_at")
@@ -684,9 +807,11 @@ model FuneralCase {
   coverageReviewStatus  CoverageReviewStatus @default(NOT_APPLICABLE) @map("coverage_review_status")
   assignedStaffUserId   String?              @map("assigned_staff_user_id") @db.Uuid
   whatsappConsentAt     DateTime?            @map("whatsapp_consent_at")
+  branchId              String?              @map("branch_id") @db.Uuid
   createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt             DateTime             @updatedAt @map("updated_at")
 
+  branch                Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
   reporter              User                 @relation("FuneralCaseReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
   assignedStaff         User?                @relation("FuneralCaseAssignee", fields: [assignedStaffUserId], references: [id], onDelete: SetNull)
   policy                PolicyRecord?        @relation(fields: [policyNumber], references: [policyNumber], onDelete: Restrict)
@@ -787,6 +912,8 @@ model OperationCase {
   dateOfDeath     String   @map("date_of_death")
   serviceLocation String   @map("service_location")
   branch          String   @default("Harare")
+  branchId        String?  @map("branch_id") @db.Uuid
+  branchRef       Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   funeralAt       String?  @map("funeral_at")
   funeralLocation String   @map("funeral_location")
   coordinator     String   @default("")
@@ -889,4 +1016,181 @@ model OperationAuditEntry {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("operation_audit_entries")
+}
+
+// ---- CR-06: consent register, send-time check, privacy requests ----
+
+enum ConsentChannel {
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum ConsentPurpose {
+  PRODUCT_ADVERTS
+  DEALS_OFFERS
+  PARTNER_OFFERS
+  SURVEYS_RESEARCH
+}
+
+enum ConsentState {
+  GRANTED
+  WITHDRAWN
+  LAPSED
+}
+
+enum DataRequestType {
+  ACCESS
+  CORRECTION
+  DELETION
+  OBJECTION
+  WITHDRAW
+}
+
+enum DataRequestStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+/// A person whose number is held for marketing. Created only after they verified the number themselves.
+model Contact {
+  id               String    @id @default(uuid()) @db.Uuid
+  phone            String    @unique
+  phoneHash        String    @unique @map("phone_hash")
+  userId           String?   @map("user_id") @db.Uuid
+  displayName      String?   @map("display_name")
+  language         String    @default("en")
+  source           String
+  createdAt        DateTime  @default(now()) @map("created_at")
+  /// Last time the person answered or changed anything; drives the 6-months-without-response rule.
+  lastResponseAt   DateTime  @default(now()) @map("last_response_at")
+  reconfirmAskedAt DateTime? @map("reconfirm_asked_at")
+  /// Set when every choice is withdrawn; the profile is deleted 12 months later.
+  withdrawnAllAt   DateTime? @map("withdrawn_all_at")
+
+  records          ConsentRecord[]
+  requests         DataSubjectRequest[]
+
+  @@map("contacts")
+}
+
+/// Append-only: a change is a new row. A database trigger refuses UPDATE and DELETE, except detaching the contact
+/// when the profile is deleted (the hash of the number stays so the evidence can still be traced).
+model ConsentRecord {
+  id            String         @id @default(uuid()) @db.Uuid
+  contactId     String?        @map("contact_id") @db.Uuid
+  phoneHash     String         @map("phone_hash")
+  purpose       ConsentPurpose
+  channel       ConsentChannel
+  state         ConsentState
+  noticeVersion Int            @map("notice_version")
+  at            DateTime       @default(now())
+  source        String
+  method        String
+  evidence      Json?
+  expiresAt     DateTime?      @map("expires_at")
+  ip            String?
+
+  contact       Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([contactId, purpose, channel, at])
+  @@index([phoneHash])
+  @@map("consent_records")
+}
+
+/// Kept after the profile is deleted so the person is never added again by mistake. Holds a one-way code, never the number.
+model SuppressionEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  phoneHash String   @map("phone_hash")
+  /// A channel name, or ALL for every marketing channel.
+  scope     String
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([phoneHash, scope])
+  @@map("suppression_entries")
+}
+
+model PrivacyNotice {
+  id          String   @id @default(uuid()) @db.Uuid
+  version     Int
+  language    String
+  title       String
+  body        String
+  publishedAt DateTime @default(now()) @map("published_at")
+
+  @@unique([version, language])
+  @@map("privacy_notices")
+}
+
+/// Every marketing send attempt, allowed or blocked, with the consent record it relied on.
+model MessageSendLog {
+  id              String         @id @default(uuid()) @db.Uuid
+  at              DateTime       @default(now())
+  phoneHash       String         @map("phone_hash")
+  contactId       String?        @map("contact_id") @db.Uuid
+  channel         ConsentChannel
+  purpose         ConsentPurpose
+  allowed         Boolean
+  /// Which of the nine checks stopped it (1-9); null when allowed.
+  failedStep      Int?           @map("failed_step")
+  reason          String?
+  consentRecordId String?        @map("consent_record_id")
+  campaignId      String?        @map("campaign_id")
+
+  @@index([phoneHash, at])
+  @@index([allowed, at])
+  @@map("message_send_log")
+}
+
+model DataSubjectRequest {
+  id        String            @id @default(uuid()) @db.Uuid
+  contactId String?           @map("contact_id") @db.Uuid
+  phoneHash String            @map("phone_hash")
+  type      DataRequestType
+  status    DataRequestStatus @default(OPEN)
+  note      String?
+  dueAt     DateTime          @map("due_at")
+  createdAt DateTime          @default(now()) @map("created_at")
+  closedAt  DateTime?         @map("closed_at")
+  handledBy String?           @map("handled_by") @db.Uuid
+
+  contact   Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([status, dueAt])
+  @@map("data_subject_requests")
+}
+
+/// A personal link that lets one person give their own details and consent (referral, relative, group join).
+/// Nothing about the invitee is stored until they verify their own number.
+model ConsentInvite {
+  id              String    @id @default(uuid()) @db.Uuid
+  tokenHash       String    @unique @map("token_hash")
+  createdByUserId String    @map("created_by_user_id") @db.Uuid
+  kind            String
+  expiresAt       DateTime  @map("expires_at")
+  usedAt          DateTime? @map("used_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  createdBy       User      @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@map("consent_invites")
+}
+
+/// Advert content. Sending needs approval by someone other than the author.
+model Campaign {
+  id               String         @id @default(uuid()) @db.Uuid
+  name             String
+  purpose          ConsentPurpose
+  channel          ConsentChannel
+  body             String
+  createdBy        String         @map("created_by") @db.Uuid
+  approvedBy       String?        @map("approved_by") @db.Uuid
+  approvedAt       DateTime?      @map("approved_at")
+  /// WhatsApp only delivers advert content that matches an approved template.
+  templateApproved Boolean        @default(false) @map("template_approved")
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  @@map("campaigns")
 }

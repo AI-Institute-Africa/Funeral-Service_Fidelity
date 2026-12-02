@@ -44,6 +44,11 @@ const PUBLIC = new Set([
   'POST /api/auth/otp', 'POST /api/auth/signin', 'POST /api/auth/signup', 'POST /api/auth/signout',
   'GET /api/memorials/x', 'GET /api/memorials/x/tributes', 'POST /api/memorials/x/tributes', 'POST /api/memorials/x/offerings',
   'POST /api/assistant/chat',
+  // Consent capture: the person verifies their own number by one-time code before anything is stored.
+  'GET /api/consent/notice', 'GET /api/consent/invite/x', 'POST /api/consent/verify/start', 'POST /api/consent/verify/confirm', 'POST /api/consent/unsubscribe',
+  // Second step of staff sign-in: reached with a challenge token from the one-time-code step, not a session.
+  'POST /api/auth/mfa/enrol/start', 'POST /api/auth/mfa/enrol/confirm', 'POST /api/auth/mfa/verify',
+  'POST /api/mfa/enrol/start', 'POST /api/mfa/enrol/confirm', 'POST /api/mfa/verify',
   // The public product catalogue. Orders (/me/orders) need a session and are covered by the walk.
   'GET /api/marketplace/items', 'GET /api/marketplace/items/x',
 ])

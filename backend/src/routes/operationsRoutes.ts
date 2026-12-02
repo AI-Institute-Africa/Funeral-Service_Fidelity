@@ -14,6 +14,10 @@ import {
   type StoredRequest,
 } from '../lib/fallbackPortalStore'
 import { requireAdminSession } from '../middleware/session'
+import { branchScope, branchWhere, hasPermission, inScope, requirePermission } from '../access/guards'
+import { maskPersonalData } from '../access/maskMiddleware'
+import { auditFromRequest } from '../audit/audit'
+import { env } from '../config/env'
 import { createWhatsAppFuneralGroup, notifyDual, sendWhatsAppAlert } from '../services/whatsappGateway'
 import { dispatchWorkflowNotifications, KNOWN_STAFF } from '../services/multiChannelNotifier'
 import { createSmsProvider } from '../alerts/providers/sms'
@@ -280,7 +284,7 @@ async function seedInitialOperationsData(): Promise<void> {
 async function syncCustomerCases(): Promise<void> {
   try {
     const rawCases = await prisma.funeralCase.findMany({
-      include: { assignedStaff: { include: { adminProfile: true } } },
+      include: { assignedStaff: { include: { adminProfile: true } }, branch: true },
       orderBy: { createdAt: 'desc' },
       take: 100,
     })
@@ -306,7 +310,8 @@ async function syncCustomerCases(): Promise<void> {
             deceasedName: raw.deceasedName || 'Not specified',
             dateOfDeath: raw.dateOfDeath?.toISOString().slice(0, 10) || new Date().toISOString().slice(0, 10),
             serviceLocation: raw.serviceLocation || 'Harare',
-            branch: 'Harare',
+            branch: raw.branch?.name ?? 'Harare',
+            branchId: raw.branchId,
             funeralAt: raw.funeralAt?.toISOString() || null,
             funeralLocation: raw.funeralLocation || '',
             coordinator: assignedName,
@@ -492,21 +497,33 @@ export function createOperationsRouter(): Router {
 
   // All endpoints require admin session
   router.use(requireAdminSession)
+  // Staff responses carry masked phone numbers; the logged reveal endpoint is the only way to see the real value.
+  router.use(maskPersonalData)
 
   // GET /api/admin/operations/state
-  router.get('/operations/state', async (_req, res) => {
+  router.get('/operations/state', requirePermission('cases', 'view', 'limited', 'dashboard'), async (req, res) => {
     try {
       await seedInitialOperationsData()
       await syncCustomerCases()
 
-      const [cases, policies, catalogue, exhumations, tokenCharges, audit] = await Promise.all([
-        prisma.operationCase.findMany({ orderBy: { createdAt: 'desc' } }),
-        prisma.operationPolicy.findMany({ orderBy: { createdAt: 'desc' } }),
+      const fullCases = hasPermission(req, 'cases', 'view')
+      const limitedCases = fullCases || hasPermission(req, 'cases', 'limited')
+      const scope = branchScope(req, 'cases', fullCases ? 'view' : 'limited')
+      const seesPolicies = hasPermission(req, 'contacts', 'view') || hasPermission(req, 'contacts', 'edit')
+      const [rawCases, policies, catalogue, exhumations, tokenCharges, audit] = await Promise.all([
+        limitedCases ? prisma.operationCase.findMany({ where: branchWhere(scope), orderBy: { createdAt: 'desc' } }) : [],
+        seesPolicies ? prisma.operationPolicy.findMany({ orderBy: { createdAt: 'desc' } }) : [],
         prisma.operationCatalogueItem.findMany({ orderBy: { createdAt: 'asc' } }),
-        prisma.operationExhumation.findMany({ orderBy: { createdAt: 'desc' } }),
-        prisma.operationTokenCharge.findMany({ orderBy: { feature: 'asc' } }),
-        prisma.operationAuditEntry.findMany({ orderBy: { at: 'desc' }, take: 200 }),
+        fullCases ? prisma.operationExhumation.findMany({ orderBy: { createdAt: 'desc' } }) : [],
+        hasPermission(req, 'finance', 'view') ? prisma.operationTokenCharge.findMany({ orderBy: { feature: 'asc' } }) : [],
+        hasPermission(req, 'admin', 'view') ? prisma.operationAuditEntry.findMany({ orderBy: { at: 'desc' }, take: 200 }) : [],
       ])
+      // Limited roles see the programme of a case (who, when, where), not documents, payments or contributions.
+      const cases = fullCases ? rawCases : rawCases.map((c) => ({
+        ...c, phone: '', customerName: '', policyReference: null, stages: [], checklist: [], documents: [],
+        quotes: [], payments: [], contributions: [], walletGoal: null,
+      }))
+      await auditFromRequest(req, { action: 'cases.list', entityType: 'operationCase', detail: { count: rawCases.length, level: fullCases ? 'full' : 'limited' } }).catch(() => {})
 
       res.json({
         version: 2,
@@ -546,7 +563,7 @@ export function createOperationsRouter(): Router {
   })
 
   // POST /api/admin/operations/cases
-  router.post('/operations/cases', async (req, res) => {
+  router.post('/operations/cases', requirePermission('cases', 'edit'), async (req, res) => {
     const body = req.body ?? {}
     const id = body.id || `case-${randomUUID()}`
     const caseType = body.caseType ?? body.type ?? 'cash-walk-in'
@@ -578,7 +595,19 @@ export function createOperationsRouter(): Router {
 
     try {
       const actor = req.sessionUser?.phoneNumber || 'Admin'
+      const editScope = branchScope(req, 'cases', 'edit')
+      const branchRow = await prisma.branch.findUnique({ where: { name: intake.branch }, select: { id: true } })
+      // A branch-limited role can only open cases in its own branch; all-branch roles may use a branch that is not set up yet.
+      if (!inScope(editScope, branchRow?.id ?? null)) {
+        res.status(403).json({ code: 'forbidden', message: 'You can only register cases for your own branch.' })
+        return
+      }
+      const branchId = branchRow?.id ?? null
       const existing = await prisma.operationCase.findUnique({ where: { id } })
+      if (existing && !inScope(editScope, existing.branchId)) {
+        res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
+        return
+      }
       if (existing) {
         if (!matchesIntake(existing)) {
           res.status(409).json({ code: 'registration_conflict', message: 'A case was already saved for this registration with different details. Open the existing case before making changes.' })
@@ -593,6 +622,7 @@ export function createOperationsRouter(): Router {
         const saved = await tx.operationCase.create({
           data: {
             ...intake,
+            branchId,
             id,
             reference: body.reference || `${prefix}-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
             priority: body.priority || 'standard',
@@ -660,6 +690,7 @@ export function createOperationsRouter(): Router {
         }
       }
 
+      await auditFromRequest(req, { action: 'case.create', entityType: 'operationCase', entityId: created.id, detail: { reference: created.reference } }).catch(() => {})
       res.status(201).json(created)
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -690,6 +721,20 @@ export function createOperationsRouter(): Router {
         res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
         return
       }
+      const updateScope = branchScope(req, 'cases', 'edit')
+      if (!inScope(updateScope, existing.branchId)) {
+        res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
+        return
+      }
+      let nextBranchId = existing.branchId
+      if (typeof body.branch === 'string' && body.branch !== existing.branch) {
+        const target = await prisma.branch.findUnique({ where: { name: body.branch }, select: { id: true } })
+        if (!inScope(updateScope, target?.id ?? null)) {
+          res.status(403).json({ code: 'forbidden', message: 'You cannot move a case to a branch you do not manage.' })
+          return
+        }
+        nextBranchId = target?.id ?? null
+      }
       if (auditId) {
         const receipt = await prisma.operationAuditEntry.findUnique({ where: { id: auditId } })
         if (receipt?.entity === existing.reference && receipt.action === body.auditAction && receipt.summary === body.auditSummary) {
@@ -714,6 +759,7 @@ export function createOperationsRouter(): Router {
             dateOfDeath: body.dateOfDeath ?? existing.dateOfDeath,
             serviceLocation: body.serviceLocation ?? existing.serviceLocation,
             branch: body.branch ?? existing.branch,
+            branchId: nextBranchId,
             funeralAt: body.funeralAt ?? existing.funeralAt,
             funeralLocation: body.funeralLocation ?? existing.funeralLocation,
             coordinator: body.coordinator ?? existing.coordinator,
@@ -833,11 +879,11 @@ export function createOperationsRouter(): Router {
       res.status(503).json({ code: 'case_edit_unavailable', message: 'The server could not confirm the case update.' })
     }
   }
-  router.put('/operations/cases/:id', handleUpdateCase)
-  router.patch('/operations/cases/:id', handleUpdateCase)
+  router.put('/operations/cases/:id', requirePermission('cases', 'edit'), handleUpdateCase)
+  router.patch('/operations/cases/:id', requirePermission('cases', 'edit'), handleUpdateCase)
 
   // POST /api/admin/operations/policies
-  router.post('/operations/policies', async (req, res, next) => {
+  router.post('/operations/policies', requirePermission('contacts', 'edit'), async (req, res, next) => {
     try {
       const body = req.body
       const actor = req.sessionUser?.phoneNumber || 'Admin'
@@ -1010,11 +1056,11 @@ export function createOperationsRouter(): Router {
       res.json(updated)
     }
   }
-  router.put('/operations/policies/:id', handleUpdatePolicy)
-  router.patch('/operations/policies/:id', handleUpdatePolicy)
+  router.put('/operations/policies/:id', requirePermission('contacts', 'edit'), handleUpdatePolicy)
+  router.patch('/operations/policies/:id', requirePermission('contacts', 'edit'), handleUpdatePolicy)
 
   // POST /api/admin/operations/catalogue
-  router.post('/operations/catalogue', async (req, res, next) => {
+  router.post('/operations/catalogue', requirePermission('stock', 'edit'), async (req, res, next) => {
     try {
       const body = req.body
       const id = body.id || `cat-${randomUUID()}`
@@ -1057,7 +1103,7 @@ export function createOperationsRouter(): Router {
   })
 
   // POST /api/admin/operations/exhumations
-  router.post('/operations/exhumations', async (req, res, next) => {
+  router.post('/operations/exhumations', requirePermission('cases', 'edit'), async (req, res, next) => {
     try {
       const body = req.body
       const id = body.id || `exh-${randomUUID()}`
@@ -1139,10 +1185,10 @@ export function createOperationsRouter(): Router {
   })
 
   // DELETE /api/admin/operations/exhumations/:id
-  router.delete('/operations/exhumations/:id', async (req, res, next) => {
+  router.delete('/operations/exhumations/:id', requirePermission('cases', 'edit'), async (req, res, next) => {
     try {
       const { id } = req.params
-      await prisma.operationExhumation.delete({ where: { id } })
+      await prisma.operationExhumation.delete({ where: { id: String(id) } })
       res.json({ ok: true, id })
     } catch {
       const { id } = req.params
@@ -1153,7 +1199,7 @@ export function createOperationsRouter(): Router {
   })
 
   // POST /api/admin/operations/token-charges
-  router.post('/operations/token-charges', async (req, res, next) => {
+  router.post('/operations/token-charges', requirePermission('finance', 'edit'), async (req, res, next) => {
     try {
       const { feature, enabled, amount } = req.body
       const tc = await prisma.operationTokenCharge.upsert({
@@ -1184,40 +1230,32 @@ export function createOperationsRouter(): Router {
   })
 
   // POST /api/admin/operations/audit
-  router.post('/operations/audit', async (req, res, next) => {
+  // The actor is always the signed-in user; the browser cannot write an entry in someone else's name.
+  router.post('/operations/audit', requirePermission('cases', 'edit'), async (req, res, next) => {
     try {
-      const { actor, action, entity, summary, demo } = req.body
-      const entry = await prisma.operationAuditEntry.create({
-        data: {
-          id: `audit-${randomUUID()}`,
-          actor: actor || req.sessionUser?.phoneNumber || 'Admin',
-          action,
-          entity,
-          summary,
-          demo: Boolean(demo),
-        },
-      })
-      res.status(201).json(entry)
-    } catch {
-      const { actor, action, entity, summary, demo } = req.body
-      const entry = {
-        id: `audit-${randomUUID()}`,
-        at: new Date().toISOString(),
-        actor: actor || req.sessionUser?.phoneNumber || 'Admin',
-        action,
-        entity,
-        summary,
-        demo: Boolean(demo),
+      const { action, entity, summary, demo } = req.body ?? {}
+      if (typeof action !== 'string' || typeof entity !== 'string' || typeof summary !== 'string') {
+        res.status(422).json({ code: 'validation_failed', message: 'Action, entity and summary are required.' })
+        return
       }
-      inMemoryOperationsStore.audit = [entry, ...(inMemoryOperationsStore.audit || [])].slice(0, 200)
-      savePersistedOpsState(inMemoryOperationsStore)
+      const entry = await prisma.operationAuditEntry.create({
+        data: { id: `audit-${randomUUID()}`, actor: req.sessionUser?.phoneNumber || 'Staff', action, entity, summary, demo: Boolean(demo) },
+      })
+      await auditFromRequest(req, { action: 'ops.note', entityType: 'operations', entityId: entry.id, detail: { action, entity } })
       res.status(201).json(entry)
+    } catch (error) {
+      next(error)
     }
   })
 
   // POST /api/admin/operations/reset
-  router.post('/operations/reset', async (_req, res, next) => {
+  router.post('/operations/reset', requirePermission('admin', 'approve'), async (req, res, next) => {
+    if (env.isProduction) {
+      res.status(403).json({ code: 'forbidden', message: 'The demo reset is disabled in production.' })
+      return
+    }
     try {
+      await auditFromRequest(req, { action: 'ops.reset', entityType: 'operations' })
       await prisma.operationAuditEntry.deleteMany({})
       await prisma.operationCase.deleteMany({})
       await prisma.operationPolicy.deleteMany({})
@@ -1226,16 +1264,13 @@ export function createOperationsRouter(): Router {
       await prisma.operationTokenCharge.deleteMany({})
       await seedInitialOperationsData()
       res.json({ ok: true, message: 'Operations workspace reset to default demo seed.' })
-    } catch {
-      const fresh = createSeedOperationsStore()
-      Object.assign(inMemoryOperationsStore, fresh)
-      savePersistedOpsState(inMemoryOperationsStore)
-      res.json({ ok: true, message: 'Operations workspace reset to default demo seed.' })
+    } catch (error) {
+      next(error)
     }
   })
 
   // GET /api/admin/overview
-  router.get('/overview', async (_req, res) => {
+  router.get('/overview', requirePermission('cases', 'view', 'limited', 'dashboard'), async (_req, res) => {
     try {
       let openCasesCount = 3
       let urgentCount = 1
@@ -1296,14 +1331,14 @@ export function createOperationsRouter(): Router {
   })
 
   // GET /api/admin/requests
-  router.get('/requests', async (req, res) => {
+  router.get('/requests', requirePermission('cases', 'view', 'limited'), async (req, res) => {
     const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined
     const all = listStoredRequests()
     res.json(statusFilter ? all.filter((r) => r.status === statusFilter) : all)
   })
 
   // POST /api/admin/requests
-  router.post('/requests', async (req, res) => {
+  router.post('/requests', requirePermission('cases', 'edit'), async (req, res) => {
     const body = req.body || {}
     const customerName = String(body.customerName || '').trim()
     if (!customerName) {
@@ -1349,7 +1384,7 @@ export function createOperationsRouter(): Router {
   })
 
   // POST /api/admin/requests/:id/assignment
-  router.post('/requests/:id/assignment', async (req, res) => {
+  router.post('/requests/:id/assignment', requirePermission('cases', 'edit'), async (req, res) => {
     const { id } = req.params
     const providerId = String(req.body?.providerId || '').trim()
     const note = typeof req.body?.note === 'string' ? req.body.note.trim() : undefined
@@ -1420,7 +1455,7 @@ export function createOperationsRouter(): Router {
   })
 
   // PATCH /api/admin/requests/:id/assignment
-  router.patch('/requests/:id/assignment', async (req, res) => {
+  router.patch('/requests/:id/assignment', requirePermission('cases', 'edit'), async (req, res) => {
     const { id } = req.params
     const action = String(req.body?.status || '') as 'accepted' | 'declined' | 'completed'
     if (!['accepted', 'declined', 'completed'].includes(action)) {
@@ -1463,14 +1498,14 @@ export function createOperationsRouter(): Router {
   })
 
   // GET /api/admin/orders
-  router.get('/orders', async (req, res) => {
+  router.get('/orders', requirePermission('finance', 'view'), async (req, res) => {
     const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined
     const all = listStoredOrders()
     res.json(statusFilter ? all.filter((o) => o.status === statusFilter) : all)
   })
 
   // POST /api/admin/orders (walk-in order)
-  router.post('/orders', async (req, res) => {
+  router.post('/orders', requirePermission('finance', 'edit'), async (req, res) => {
     const body = req.body || {}
     const customerName = String(body.customerName || '').trim()
     const product = String(body.product || '').trim()
@@ -1542,7 +1577,7 @@ export function createOperationsRouter(): Router {
   })
 
   // PATCH /api/admin/orders/:id
-  router.patch('/orders/:id', async (req, res) => {
+  router.patch('/orders/:id', requirePermission('finance', 'edit'), async (req, res) => {
     const { id } = req.params
     const nextStatus = String(req.body?.status || '')
     const all = listStoredOrders()
@@ -1564,7 +1599,7 @@ export function createOperationsRouter(): Router {
   })
 
   // GET /api/admin/customers
-  router.get('/customers', async (_req, res) => {
+  router.get('/customers', requirePermission('contacts', 'view', 'limited'), async (_req, res) => {
     const requests = listStoredRequests()
     const orders = listStoredOrders()
     const users = listFallbackUsers()
@@ -1605,9 +1640,9 @@ export function createOperationsRouter(): Router {
   })
 
   // GET /api/admin/customers/:id
-  router.get('/customers/:id', async (req, res) => {
+  router.get('/customers/:id', requirePermission('contacts', 'view', 'limited'), async (req, res) => {
     const { id } = req.params
-    const user = findFallbackUserById(id)
+    const user = findFallbackUserById(String(id))
     const requests = listStoredRequests().filter((r) => r.customer.id === id || (user?.phone && r.customer.phone === user.phone))
     const orders = listStoredOrders().filter((o) => o.customer.id === id || (user?.phone && o.customer.phone === user.phone))
     if (!user && id !== 'u-munemo') {
@@ -1631,69 +1666,28 @@ export function createOperationsRouter(): Router {
   })
 
   // GET /api/admin/providers
-  router.get('/providers', async (_req, res) => {
-    res.json([
-      {
-        id: 'harare-funeral-care',
-        name: 'Harare Funeral Care',
-        providerType: 'Funeral director',
-        contactPerson: 'Chipo Dube',
-        phone: '+263773000222',
-        email: 'hararefc@fidelitylife.co.zw',
-        city: 'Harare',
-        province: 'Harare',
-        isActive: true,
-        productCount: 12,
-        openAssignments: 1,
-        completedAssignments: 4,
-        orderCount: 3,
-        revenue: 4200,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'bulawayo-memorial',
-        name: 'Bulawayo Memorial & Cremations',
-        providerType: 'Funeral director',
-        contactPerson: 'Dumiso Sibanda',
-        phone: '+263772111333',
-        email: 'info@bulawayomemorial.co.zw',
-        city: 'Bulawayo',
-        province: 'Bulawayo',
-        isActive: true,
-        productCount: 8,
-        openAssignments: 0,
-        completedAssignments: 6,
-        orderCount: 2,
-        revenue: 2800,
-        createdAt: new Date().toISOString(),
-      },
-    ])
+  // There is no provider register yet (CR-07 fleet adds one); the API no longer invents sample providers.
+  router.get('/providers', requirePermission('fleet', 'view', 'limited'), (_req, res) => {
+    res.json([])
   })
 
   // GET /api/admin/activity
-  router.get('/activity', async (_req, res) => {
-    res.json([
-      {
-        id: 'act-1',
-        at: new Date(Date.now() - 1800000).toISOString(),
-        actorName: 'Super Admin',
-        actorRole: 'admin',
-        action: 'assign',
-        entityType: 'request',
-        entityRef: 'AR-1049',
-        summary: 'Assigned AR-1049 to Harare Funeral Care',
-      },
-      {
-        id: 'act-2',
-        at: new Date(Date.now() - 7200000).toISOString(),
-        actorName: 'Operations Lead',
-        actorRole: 'admin',
-        action: 'create',
-        entityType: 'order',
-        entityRef: 'ORD-101',
-        summary: 'Standard Oak Casket order processed for Rutendo Moyo',
-      },
-    ])
+  router.get('/activity', requirePermission('cases', 'view', 'limited'), async (_req, res, next) => {
+    try {
+      const entries = await prisma.operationAuditEntry.findMany({ orderBy: { at: 'desc' }, take: 50 })
+      res.json(entries.map((e) => ({
+        id: e.id,
+        at: e.at.toISOString(),
+        actorName: e.actor,
+        actorRole: 'staff',
+        action: e.action,
+        entityType: 'case',
+        entityRef: e.entity,
+        summary: e.summary,
+      })))
+    } catch (error) {
+      next(error)
+    }
   })
 
   return router

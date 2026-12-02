@@ -253,7 +253,9 @@ export default function SignupPage() {
                 ? '📲 Continue with WhatsApp'
                 : '📱 Continue with SMS'}
             </button>
-            <p className="auth-fineprint">By continuing you agree to the sample Terms and Privacy Notice.</p>
+            <p className="auth-fineprint">
+              We use your number to sign you in and to send you messages about your policy and funeral cases. We send adverts, deals and offers only if you choose them, and every choice is off until you tick it in your <Link to={paths.consent}>privacy choices</Link>.
+            </p>
           </form>
         </>
       )}
@@ -297,7 +299,9 @@ export default function SignupPage() {
             <button type="submit" className="btn btn--primary btn--lg w-full">
               📧 Create Account with Email
             </button>
-            <p className="auth-fineprint">By continuing you agree to the sample Terms and Privacy Notice.</p>
+            <p className="auth-fineprint">
+              We send adverts, deals and offers only if you choose them. Every choice is off until you tick it in your <Link to={paths.consent}>privacy choices</Link>.
+            </p>
           </form>
         </>
       )}

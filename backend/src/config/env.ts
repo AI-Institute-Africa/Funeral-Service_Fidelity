@@ -19,6 +19,10 @@ export const env = {
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/funeral_service_dev?schema=public',
   jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  /** Encrypts staff authenticator secrets. Only read when a staff member enrols or signs in with a code. */
+  mfaEncryptionKey: process.env.MFA_ENCRYPTION_KEY || '',
+  /** Staff are signed out after this many minutes without activity. */
+  staffIdleMinutes: Number(process.env.STAFF_IDLE_MINUTES || 15),
   frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:3000',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX || 5),
   queueSchema: process.env.PGBOSS_SCHEMA || 'pgboss',

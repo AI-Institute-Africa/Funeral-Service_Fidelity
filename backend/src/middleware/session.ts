@@ -3,12 +3,12 @@ import type { NextFunction, Request, Response } from 'express'
 import { env } from '../config/env'
 import { prisma } from '../lib/prisma'
 
-export type SessionClaims = { userId: string; role: 'CUSTOMER' | 'ADMIN' }
+export type SessionClaims = { userId: string; role: 'CUSTOMER' | 'ADMIN'; sid: string }
 
 declare global {
   namespace Express {
     interface Request {
-      sessionUser?: SessionClaims & { phoneNumber: string | null }
+      sessionUser?: SessionClaims & { phoneNumber: string | null; mfa: boolean; assignments: Array<{ role: string; branchId: string | null }> }
     }
   }
 }
@@ -22,7 +22,7 @@ export function parseDurationSeconds(value: string, fallback: number): number {
   const units: Record<string, number> = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
   return Number(match[1]) * units[match[2].toLowerCase()]
 }
-const SESSION_TTL_SECONDS = parseDurationSeconds(env.jwtExpiresIn, 7 * 24 * 60 * 60)
+export const SESSION_TTL_SECONDS = parseDurationSeconds(env.jwtExpiresIn, 7 * 24 * 60 * 60)
 
 function sign(payload: string): string {
   return createHmac('sha256', env.jwtSecret).update(payload).digest('base64url')
@@ -34,6 +34,27 @@ export function createSessionToken(claims: SessionClaims, now = Date.now()): str
     exp: Math.floor(now / 1000) + SESSION_TTL_SECONDS,
   })).toString('base64url')
   return `${payload}.${sign(payload)}`
+}
+
+/** Short-lived signed token for steps between OTP and a full session (the second-step challenge). */
+export function createStepToken(payload: Record<string, string>, purpose: string, ttlSeconds: number, now = Date.now()): string {
+  const body = Buffer.from(JSON.stringify({ ...payload, purpose, exp: Math.floor(now / 1000) + ttlSeconds })).toString('base64url')
+  return `${body}.${sign(body)}`
+}
+
+export function readStepToken(token: string, purpose: string, now = Date.now()): Record<string, string> | null {
+  const [body, signature, extra] = token.split('.')
+  if (!body || !signature || extra) return null
+  const a = Buffer.from(signature)
+  const b = Buffer.from(sign(body))
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Record<string, unknown>
+    if (parsed.purpose !== purpose || typeof parsed.exp !== 'number' || parsed.exp <= Math.floor(now / 1000)) return null
+    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === 'string')) as Record<string, string>
+  } catch {
+    return null
+  }
 }
 
 export function readSessionToken(token: string, now = Date.now()): SessionClaims | null {
@@ -48,10 +69,11 @@ export function readSessionToken(token: string, now = Date.now()): SessionClaims
     if (
       typeof parsed.userId !== 'string' ||
       (parsed.role !== 'CUSTOMER' && parsed.role !== 'ADMIN') ||
+      typeof parsed.sid !== 'string' ||
       typeof parsed.exp !== 'number' ||
       parsed.exp <= Math.floor(now / 1000)
     ) return null
-    return { userId: parsed.userId, role: parsed.role }
+    return { userId: parsed.userId, role: parsed.role, sid: parsed.sid }
   } catch {
     return null
   }
@@ -94,12 +116,23 @@ export async function loadSessionUser(req: Request, _res: Response, next: NextFu
     return
   }
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: claims.userId },
-      select: { id: true, role: true, phoneNumber: true, isActive: true },
-    })
-    if (user?.isActive && user.role === claims.role) {
-      req.sessionUser = { userId: user.id, role: user.role, phoneNumber: user.phoneNumber }
+    const [user, session] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: claims.userId },
+        select: { id: true, role: true, phoneNumber: true, isActive: true, roleAssignments: { select: { role: true, branchId: true } } },
+      }),
+      prisma.session.findUnique({ where: { id: claims.sid } }),
+    ])
+    const now = Date.now()
+    // A session counts only while its row is live. Staff also need the second step passed and must not be idle.
+    const live = !!session && session.userId === claims.userId && !session.revokedAt && session.expiresAt.getTime() > now
+    const staffOk = user?.role !== 'ADMIN' || (!!session?.mfa && now - (session?.lastSeenAt.getTime() ?? 0) < env.staffIdleMinutes * 60_000)
+    if (user?.isActive && user.role === claims.role && live && staffOk) {
+      if (session && now - session.lastSeenAt.getTime() > 60_000) {
+        void prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date(now) } }).catch(() => {})
+      }
+      // Roles are read from the database on every request, so removing a role takes effect immediately.
+      req.sessionUser = { userId: user.id, role: user.role, sid: claims.sid, mfa: !!session?.mfa, phoneNumber: user.phoneNumber, assignments: user.role === 'ADMIN' ? user.roleAssignments : [] }
     }
     next()
   } catch (error) {

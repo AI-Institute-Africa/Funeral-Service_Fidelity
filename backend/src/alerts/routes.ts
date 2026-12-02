@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { env } from '../config/env'
+import { PrismaConsentStore } from '../consent/prismaStore'
+import { prisma } from '../lib/prisma'
 import { requireToken, safeEqual } from './auth'
 import { deliverAlert, type DeliverDeps } from './deliver'
 import { ALERT_EVENTS } from './shared/types'
@@ -78,7 +80,7 @@ export function createAlertsRouter(store: AlertStore, enqueue?: DeliverDeps['enq
             : []
         if (channels.length === 0) { results.push({ event: a.event, status: 'blocked', reason: 'not opted in' }); continue }
         for (const channel of channels) {
-          const out = await deliverAlert({ store, enabled: env.alerts.enabled, enqueue }, {
+          const out = await deliverAlert({ store, enabled: env.alerts.enabled, enqueue, consent: new PrismaConsentStore(prisma) }, {
             event: a.event, channel, phone: a.recipient.phone, language: a.recipient.language, payload: a.payload,
             ref: a.ref, userId: body.data.userId, explicitChoice: Boolean(a.recipient.preferredChannel),
             thirdPartyConsent: a.recipient.consent === true,
