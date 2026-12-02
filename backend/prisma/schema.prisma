@@ -809,7 +809,43 @@ model OperationCase {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
+  survey          FuneralSurvey?
+
   @@map("operation_cases")
+}
+
+model FuneralSurvey {
+  id            String   @id @default(uuid()) @db.Uuid
+  caseId        String   @unique @map("case_id")
+  scheduledAt   DateTime @map("scheduled_at")
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  sentAt        DateTime? @map("sent_at")
+  expiresAt     DateTime? @map("expires_at")
+  lastError     String?  @map("last_error")
+
+  funeralCase OperationCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  responses   FuneralSurveyResponse[]
+
+  @@index([nextAttemptAt])
+  @@map("funeral_surveys")
+}
+
+model FuneralSurveyResponse {
+  id           String   @id @default(uuid()) @db.Uuid
+  surveyId     String   @map("survey_id") @db.Uuid
+  submissionId String  @map("submission_id") @db.Uuid
+  overall      Int
+  communication Int?
+  care         Int?
+  coordination Int?
+  comment      String?
+  submittedAt  DateTime @default(now()) @map("submitted_at")
+
+  survey FuneralSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, submissionId])
+  @@index([surveyId, submittedAt])
+  @@map("funeral_survey_responses")
 }
 
 model OperationPolicy {

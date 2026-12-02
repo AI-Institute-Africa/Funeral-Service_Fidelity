@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Section } from '@/components/ui/Section'
+import { FuneralFeedbackResults } from '@/features/funeral-feedback/FuneralFeedbackResults'
 import {
   assignFuneralCase,
   getAdminFuneralCases,
@@ -16,6 +17,7 @@ function AdminCasesPage() {
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [feedbackCase, setFeedbackCase] = useState('')
 
   const refresh = async () => {
     const [caseRows, staffRows] = await Promise.all([getAdminFuneralCases(), getCaseStaff()])
@@ -97,6 +99,17 @@ function AdminCasesPage() {
                   {item.whatsappGroup?.status === 'ACTIVE' && <span>Members: {item.whatsappGroup.participants.map((participant) => `${participant.name} (${participant.role.toLowerCase()})`).join(', ')}</span>}
                 </div>
               </div>
+              <details
+                className="cases__feedback-disclosure"
+                open={feedbackCase === item.id}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open
+                  setFeedbackCase((current) => isOpen ? item.id : current === item.id ? '' : current)
+                }}
+              >
+                <summary>After-funeral survey results</summary>
+                {feedbackCase === item.id && <FuneralFeedbackResults caseId={item.id} />}
+              </details>
             </article>
           ))}
         </div>

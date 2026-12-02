@@ -9,6 +9,7 @@ import { loadSessionUser } from './middleware/session'
 import { createAuthRouter } from './routes/authRoutes'
 import { createPolicyRouter } from './routes/policyRoutes'
 import { createFuneralCaseRouter } from './routes/funeralCaseRoutes'
+import { createFuneralSurveyRouter } from './routes/funeralSurveyRoutes'
 import { createOperationsRouter } from './routes/operationsRoutes'
 import { createAssistantRouter } from './routes/assistantRoutes'
 import { createWhatsAppRouter } from './routes/whatsappRoutes'
@@ -45,6 +46,7 @@ export async function createApp() {
   app.use('/api/auth', authRouter)
   app.use('/api', createPolicyRouter())
   app.use('/api', createFuneralCaseRouter())
+  app.use('/api', createFuneralSurveyRouter())
   app.use('/api/admin', createOperationsRouter())
   app.use('/api', createMemorialRouter())
   app.use('/api/assistant', createAssistantRouter())

@@ -20,6 +20,7 @@ import {
   type CaseEditRequest,
 } from './operations-api'
 import { getAdminFuneralCases } from './cases-api'
+import { FuneralFeedbackResults } from '@/features/funeral-feedback/FuneralFeedbackResults'
 import { useAuth } from '@/features/auth'
 import { findPolicyByNumber, policyRecords } from '@/features/account'
 import {
@@ -71,7 +72,7 @@ import {
 import { createInitialOperationsState, loadOperationsState, OPERATIONS_STORAGE_KEY, saveOperationsState } from './store'
 import './operations.css'
 
-type CaseTab = 'overview' | 'checklist' | 'timeline' | 'documents' | 'transport' | 'finance' | 'wallet' | 'activity' | 'whatsapp'
+type CaseTab = 'overview' | 'checklist' | 'timeline' | 'documents' | 'transport' | 'finance' | 'wallet' | 'activity' | 'whatsapp' | 'feedback'
 type CaseFilter = {
   type: CaseType | 'all'
   status: CaseStatus | 'all'
@@ -1038,6 +1039,7 @@ function CaseWorkspace({
     { value: 'wallet', label: 'Chema Wallet' },
     { value: 'activity', label: 'Activity' },
     { value: 'whatsapp', label: '📲 WhatsApp alerts' },
+    { value: 'feedback', label: 'Survey results' },
   ]
 
   return (
@@ -1137,6 +1139,7 @@ function CaseWorkspace({
         {tab === 'wallet' && <CaseWallet item={item} actor={actor} changeCase={changeCase} />}
         {tab === 'activity' && <AuditWorkspace entries={state.audit.filter((entry) => entry.entity === item.reference)} />}
         {tab === 'whatsapp' && <CaseWhatsAppTab item={item} />}
+        {tab === 'feedback' && <FuneralFeedbackResults caseId={item.id} demo={item.demo} />}
       </fieldset>
     </section>
   )

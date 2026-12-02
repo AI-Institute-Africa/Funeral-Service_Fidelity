@@ -75,6 +75,10 @@ Development and deployment requirements are in [frontend/docs/development.md](fr
 
 Administrators can upload approved Excel policy workbooks using either supported layout. Signed-in customers can register policy-covered funeral cases or request walk-in coverage consultations; Fidelity administrators can assign coordinators. With explicit reporter consent, the WhatsApp bridge creates a private group for the verified contact and adds assigned Fidelity staff. Customers can invite relatives only after confirming their consent. Cases, assignments, group status, participant consent and audit events are stored server-side.
 
+The after-funeral survey is scheduled 48 hours after a case reaches Completed or Closed in Funeral Operations and its stages and tasks are finished. The WhatsApp bridge sends the invitation to the active, consented case group. The link accepts feedback for 48 hours after sending. Admins can review the status and responses under Survey results in the Case Workspace or expand the survey section in Funeral cases.
+
+To enable live invitations, apply the survey migration, rebuild and run the API and WhatsApp bridge, and set `FRONTEND_ORIGIN` to the family's public HTTPS app origin. Keep the application's signing secret consistent across both processes. Cases without a verified group wait for an active link to a group before any invitation is sent.
+
 Apply the Prisma migrations, provision the first administrator using the guarded `backend` `npm run admin:provision` command and the required `ADMIN_PHONE`, `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, and `ALLOW_ADMIN_PROVISIONING=I_UNDERSTAND` environment values, and configure live SMS before enabling customer access. WhatsApp group creation also requires a connected bridge paired to a dedicated Fidelity-owned number and an enabled sending setting. The bridge uses Baileys, an unofficial WhatsApp Web client; obtain explicit compliance approval before production deployment. Real groups are created only after the reporter's consent is recorded.
 
 ## Project layout

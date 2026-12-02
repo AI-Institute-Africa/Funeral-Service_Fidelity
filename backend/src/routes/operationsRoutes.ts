@@ -17,6 +17,7 @@ import { requireAdminSession } from '../middleware/session'
 import { createWhatsAppFuneralGroup, notifyDual, sendWhatsAppAlert } from '../services/whatsappGateway'
 import { dispatchWorkflowNotifications, KNOWN_STAFF } from '../services/multiChannelNotifier'
 import { createSmsProvider } from '../alerts/providers/sms'
+import { isFuneralSurveyReady, syncFuneralSurveySchedule } from '../cases/funeralSurvey'
 
 const STAGE_TEMPLATES = [
   'Case intake and eligibility / payment path',
@@ -611,6 +612,7 @@ export function createOperationsRouter(): Router {
             demo: Boolean(body.demo),
           },
         })
+        if (isFuneralSurveyReady(saved)) await syncFuneralSurveySchedule(tx, saved, saved.createdAt)
         await tx.operationAuditEntry.create({
           data: {
             id: `audit-${randomUUID()}`,
@@ -734,6 +736,12 @@ export function createOperationsRouter(): Router {
             walletGoal: body.walletGoal === null ? Prisma.DbNull : body.walletGoal,
           },
         })
+
+        const wasSurveyReady = isFuneralSurveyReady(existing)
+        const isSurveyReady = isFuneralSurveyReady(saved)
+        if (wasSurveyReady !== isSurveyReady || (isSurveyReady && existing.status !== saved.status)) {
+          await syncFuneralSurveySchedule(tx, saved, saved.updatedAt)
+        }
 
         if (body.auditAction && body.auditSummary) {
           await tx.operationAuditEntry.create({
