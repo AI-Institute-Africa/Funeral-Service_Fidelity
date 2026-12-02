@@ -23,6 +23,10 @@ const PortalMessagingPage = lazy(() => import('@/features/alerts/MessagingPage')
 const PortalActivityPage = lazy(() => import('@/features/admin/ActivityPage'))
 const PortalOperationsPage = lazy(() => import('@/features/operations/OperationsPage'))
 const PortalPolicyImportPage = lazy(() => import('@/features/operations/PolicyImportPage'))
+const PortalConsentPage = lazy(() => import('@/features/admin/ConsentRegisterPage'))
+const ConsentPage = lazy(() => import('@/features/consent/ConsentPage'))
+const UnsubscribePage = lazy(() => import('@/features/consent/UnsubscribePage'))
+const PrivacyCentrePage = lazy(() => import('@/features/consent/PrivacyCentrePage'))
 const PortalUsersPage = lazy(() => import('@/features/admin/UsersPage'))
 const PortalAuditPage = lazy(() => import('@/features/admin/AuditPage'))
 const PortalFuneralCasesPage = lazy(() => import('@/features/operations/AdminCasesPage'))
@@ -75,6 +79,8 @@ export function App() {
                 <Route path={`${paths.memorials}/:slug`} element={<MemorialPage />} />
                 <Route path={`${paths.contribute}/:token`} element={<ContributePage />} />
                 <Route path={paths.about} element={<AboutPage />} />
+                <Route path={paths.consent} element={<ConsentPage />} />
+                <Route path={paths.consentUnsubscribe} element={<UnsubscribePage />} />
                 <Route path={paths.funeralSupport} element={<FuneralIntakePage />} />
                 <Route path={paths.cemeteries} element={<CemeteriesPage />} />
                 <Route path={paths.assistant} element={<AssistantPage />} />
@@ -116,6 +122,7 @@ export function App() {
                   <Route path={paths.accountOrders} element={<OrdersPage />} />
                   <Route path={`${paths.accountOrders}/:id`} element={<OrderPage />} />
                   <Route path={paths.accountProfile} element={<ProfilePage />} />
+                  <Route path={paths.accountPrivacy} element={<PrivacyCentrePage />} />
                 </Route>
               </Route>
 
@@ -145,6 +152,9 @@ export function App() {
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'cases', actions: ['view'] }} />}>
                       <Route path={paths.portalFuneralCases} element={<PortalFuneralCasesPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'consent', actions: ['view', 'dashboard'] }} />}>
+                      <Route path={paths.portalConsent} element={<PortalConsentPage />} />
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'admin', actions: ['view'] }} />}>
                       <Route path={paths.portalUsers} element={<PortalUsersPage />} />

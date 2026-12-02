@@ -46,7 +46,8 @@ export default function AftercarePage() {
     setError('')
     const contacts = names.map(parseContact)
     const inputs: PlanInput[] = contacts.filter((c) => c.phone).map((c) => ({
-      event: 'aftercare.thank_you', recipient: { phone: c.phone as string, consent: true },
+      event: 'aftercare.thank_you', // Never claim another person's consent for them: the server sends nothing to a number that has no consent of its own.
+      recipient: { phone: c.phone as string, consent: false },
       payload: { name: c.name, message: message.trim().replace(/\s+/g, ' ') }, ref: `${Date.now()}:${c.phone}`,
     }))
     void sendAlerts(inputs)

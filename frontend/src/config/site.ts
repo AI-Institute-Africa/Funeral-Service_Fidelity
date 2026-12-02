@@ -80,6 +80,7 @@ export const accountNav: AccountNavItem[] = [
   { label: 'Estate', to: paths.accountEstate, icon: 'file' },
   { label: 'Aftercare', to: paths.accountAftercare, icon: 'heart' },
   { label: 'Alerts', to: paths.accountAlerts, icon: 'chat' },
+  { label: 'Privacy', to: paths.accountPrivacy, icon: 'shield' },
   { label: 'Orders', to: paths.accountOrders, icon: 'bag' },
   { label: 'Profile', to: paths.accountProfile, icon: 'user' },
 ]
@@ -125,6 +126,7 @@ export function portalNav(role: 'admin' | 'provider', currentSection?: Operation
     ...maybe(allow('contacts', 'edit'), { label: 'Policy import', to: paths.portalPolicyImport, icon: 'download' }),
     ...maybe(allow('cases', 'view', 'limited'), { label: 'Activity', to: paths.portalActivity, icon: 'clock' }),
     ...maybe(allow('admin', 'edit'), { label: 'Messaging', to: paths.portalMessaging, icon: 'chat' }),
+    ...maybe(allow('consent', 'view', 'dashboard'), { label: 'Consent register', to: paths.portalConsent, icon: 'shield' }),
     ...maybe(allow('admin', 'view'), { label: 'Users and roles', to: paths.portalUsers, icon: 'users' }),
     ...maybe(allow('admin', 'view'), { label: 'Audit log', to: paths.portalAudit, icon: 'clock' }),
   ]
