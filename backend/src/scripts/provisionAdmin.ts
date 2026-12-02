@@ -20,6 +20,8 @@ async function main() {
       phoneNumber,
       role: 'ADMIN',
       isActive: true,
+      // The first account can manage users and roles; case access is a separate role it has to be granted.
+      roleAssignments: { create: { role: 'SUPER_ADMIN' } },
       adminProfile: {
         create: {
           firstName,

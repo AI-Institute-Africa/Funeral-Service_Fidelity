@@ -14,6 +14,8 @@ test('operations case registration and editing require committed database writes
   let auditAvailable = false
 
   globalThis.__fidelityPrisma = {
+    // No branches are set up: the signed-in user holds an all-branch role.
+    branch: { findUnique: async () => null },
     operationCase: {
       count: async () => {
         if (!databaseAvailable) throw new Error('Database unavailable')
@@ -56,7 +58,7 @@ test('operations case registration and editing require committed database writes
   const app = express()
   app.use(express.json())
   app.use((req, _res, next) => {
-    req.sessionUser = { userId: 'test-admin', role: 'ADMIN', phoneNumber: null }
+    req.sessionUser = { userId: 'test-admin', role: 'ADMIN', phoneNumber: null, assignments: [{ role: 'BRANCH_MANAGER', branchId: null }] }
     next()
   })
   app.use('/admin', createOperationsRouter())

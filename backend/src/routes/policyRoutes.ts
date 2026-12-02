@@ -4,7 +4,8 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
-import { requireAdminSession, requireSession } from '../middleware/session'
+import { requireSession } from '../middleware/session'
+import { requirePermission } from '../access/guards'
 import { parsePolicyWorkbook, type ImportedPolicy, type PolicyImportLayout } from '../policies/importWorkbook'
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -193,7 +194,7 @@ export function createPolicyRouter(): Router {
 
   router.post(
     '/admin/policies/import/preview',
-    requireAdminSession,
+    requirePermission('contacts', 'edit'),
     handleWorkbookUpload,
     async (req, res, next) => {
       try {
@@ -273,7 +274,7 @@ export function createPolicyRouter(): Router {
     },
   )
 
-  router.get('/admin/policies/import/template', requireAdminSession, async (req, res, next) => {
+  router.get('/admin/policies/import/template', requirePermission('contacts', 'edit'), async (req, res, next) => {
     try {
       const layout = layoutSchema.safeParse(req.query.layout)
       if (!layout.success) {
@@ -312,7 +313,7 @@ export function createPolicyRouter(): Router {
     }
   })
 
-  router.post('/admin/policies/import/:batchId/commit', requireAdminSession, async (req, res, next) => {
+  router.post('/admin/policies/import/:batchId/commit', requirePermission('contacts', 'edit'), async (req, res, next) => {
     try {
       const batchId = z.string().uuid().safeParse(req.params.batchId)
       if (!batchId.success) {

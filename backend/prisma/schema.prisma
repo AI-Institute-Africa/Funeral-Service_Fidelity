@@ -11,6 +11,72 @@ enum UserRole {
   ADMIN
 }
 
+/// Staff roles from CR-00. A user holds one or more, each optionally limited to a branch.
+enum StaffRole {
+  SUPER_ADMIN
+  BRANCH_MANAGER
+  FUNERAL_OPERATIONS
+  FUNERAL_DIRECTOR
+  STREAMING_OPERATOR
+  FLEET_MANAGER
+  DRIVER
+  STORES_CLERK
+  FINANCE
+  MARKETING
+  CUSTOMER_SERVICE
+  PRIVACY_OFFICER
+  MANAGEMENT_VIEWER
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  assignments    UserRoleAssignment[]
+  funeralCases   FuneralCase[]
+  operationCases OperationCase[]
+
+  @@map("branches")
+}
+
+/// branchId null means the role applies across all branches.
+model UserRoleAssignment {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  role      StaffRole
+  branchId  String?   @map("branch_id") @db.Uuid
+  grantedBy String?   @map("granted_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch    Branch?   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, role, branchId])
+  @@index([userId])
+  @@map("user_role_assignments")
+}
+
+/// Append-only, hash-chained audit trail. UPDATE and DELETE are blocked by database triggers.
+model AuditEvent {
+  seq        BigInt   @id @default(autoincrement())
+  at         DateTime @default(now())
+  actorId    String?  @map("actor_id")
+  actorRole  String?  @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  reason     String?
+  detail     Json?
+  ip         String?
+  prevHash   String   @map("prev_hash")
+  hash       String
+
+  @@index([entityType, entityId])
+  @@index([actorId, at])
+  @@map("audit_events")
+}
+
 enum QuotationStatus {
   PENDING
   REVIEWED
@@ -144,6 +210,7 @@ model User {
   funeralCasesCreated FuneralCase[] @relation("FuneralCaseReporter")
   funeralCasesAssigned FuneralCase[] @relation("FuneralCaseAssignee")
   whatsappParticipantsAdded WhatsAppCaseParticipant[] @relation("WhatsAppParticipantAddedBy")
+  roleAssignments   UserRoleAssignment[]
 
   @@map("users")
 }
@@ -684,9 +751,11 @@ model FuneralCase {
   coverageReviewStatus  CoverageReviewStatus @default(NOT_APPLICABLE) @map("coverage_review_status")
   assignedStaffUserId   String?              @map("assigned_staff_user_id") @db.Uuid
   whatsappConsentAt     DateTime?            @map("whatsapp_consent_at")
+  branchId              String?              @map("branch_id") @db.Uuid
   createdAt             DateTime             @default(now()) @map("created_at")
   updatedAt             DateTime             @updatedAt @map("updated_at")
 
+  branch                Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
   reporter              User                 @relation("FuneralCaseReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
   assignedStaff         User?                @relation("FuneralCaseAssignee", fields: [assignedStaffUserId], references: [id], onDelete: SetNull)
   policy                PolicyRecord?        @relation(fields: [policyNumber], references: [policyNumber], onDelete: Restrict)
@@ -787,6 +856,8 @@ model OperationCase {
   dateOfDeath     String   @map("date_of_death")
   serviceLocation String   @map("service_location")
   branch          String   @default("Harare")
+  branchId        String?  @map("branch_id") @db.Uuid
+  branchRef       Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   funeralAt       String?  @map("funeral_at")
   funeralLocation String   @map("funeral_location")
   coordinator     String   @default("")

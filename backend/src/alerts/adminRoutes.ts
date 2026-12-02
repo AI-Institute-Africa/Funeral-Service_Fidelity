@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { bridgeHealth, bridgeReconnect, bridgeStart, bridgeStatus, bridgeStop, isBridgeConfigured } from '../whatsapp/bridgeClient'
 import { getWhatsAppSettings, setWhatsAppEnabled } from '../whatsapp/settings'
-import { requireToken } from './auth'
+import { requirePermission } from '../access/guards'
 import { credentialStatus, getSmsSettings, saveSmsSettings, testSmsConnection } from './smsSettings'
 
 const ACTOR = 'api-token' // there is no admin identity until staff authentication exists
@@ -17,7 +17,8 @@ const startSchema = z.discriminatedUnion('mode', [
 
 export function createAdminRouter(): Router {
   const router = Router()
-  router.use(requireToken)
+  // Connection and SMS settings are system settings: staff with admin edit rights only (the shared token no longer opens these).
+  router.use(requirePermission('admin', 'edit'))
 
   // ---- the paired WhatsApp session ----
 

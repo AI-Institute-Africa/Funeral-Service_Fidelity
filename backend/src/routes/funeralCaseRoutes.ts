@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
-import { requireAdminSession, requireSession } from '../middleware/session'
+import { requireSession } from '../middleware/session'
+import { branchScope, branchWhere, inScope, requirePermission } from '../access/guards'
+import { maskPersonalData } from '../access/maskMiddleware'
+import { auditFromRequest } from '../audit/audit'
 import { bridgeSyncCaseGroup } from '../whatsapp/bridgeClient'
 import { sendToCaseWhatsAppGroup } from '../services/whatsappGateway'
 import { assignmentSchema, caseDocumentSchema, caseIdSchema, caseInputSchema, relativeSchema } from '../cases/validation'
@@ -369,6 +372,13 @@ export function createFuneralCaseRouter(): Router {
         return
       }
       const caseId = caseIdSchema.safeParse(req.params.caseId)
+      if (caseId.success) {
+        const target = await prisma.funeralCase.findUnique({ where: { id: caseId.data }, select: { branchId: true } })
+        if (!target || !inScope(branchScope(req, 'cases', 'edit'), target.branchId)) {
+          res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+          return
+        }
+      }
       if (!caseId.success) {
         res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
         return
@@ -448,9 +458,10 @@ export function createFuneralCaseRouter(): Router {
     }
   })
 
-  router.get('/admin/funeral-cases', requireAdminSession, async (_req, res, next) => {
+  router.get('/admin/funeral-cases', requirePermission('cases', 'view', 'limited'), maskPersonalData, async (req, res, next) => {
     try {
       const cases = await prisma.funeralCase.findMany({
+        where: branchWhere(branchScope(req, 'cases', 'view')),
         include: {
           assignedStaff: { select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true } } } },
           whatsappGroup: { include: { participants: true } },
@@ -458,13 +469,14 @@ export function createFuneralCaseRouter(): Router {
         orderBy: { createdAt: 'desc' },
         take: 200,
       })
+      await auditFromRequest(req, { action: 'cases.list', entityType: 'funeralCase', detail: { count: cases.length } }).catch(() => {})
       res.json(cases.map(asPublicCase))
     } catch (error) {
       next(error)
     }
   })
 
-  router.get('/admin/funeral-cases/staff', requireAdminSession, async (_req, res, next) => {
+  router.get('/admin/funeral-cases/staff', requirePermission('cases', 'edit'), maskPersonalData, async (_req, res, next) => {
     try {
       const staff = await prisma.user.findMany({
         where: { role: 'ADMIN', isActive: true },
@@ -482,7 +494,7 @@ export function createFuneralCaseRouter(): Router {
     }
   })
 
-  router.post('/admin/funeral-cases/:caseId/assign', requireAdminSession, async (req, res, next) => {
+  router.post('/admin/funeral-cases/:caseId/assign', requirePermission('cases', 'edit'), maskPersonalData, async (req, res, next) => {
     try {
       const parsed = assignmentSchema.safeParse(req.body)
       if (!parsed.success) {
@@ -576,15 +588,15 @@ export function createFuneralCaseRouter(): Router {
     }
   })
 
-  router.post('/admin/funeral-cases/:caseId/whatsapp/retry', requireAdminSession, async (req, res, next) => {
+  router.post('/admin/funeral-cases/:caseId/whatsapp/retry', requirePermission('cases', 'edit'), maskPersonalData, async (req, res, next) => {
     try {
       const caseId = caseIdSchema.safeParse(req.params.caseId)
       if (!caseId.success) {
         res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
         return
       }
-      const item = await prisma.funeralCase.findUnique({ where: { id: caseId.data }, select: { id: true, whatsappConsentAt: true } })
-      if (!item) {
+      const item = await prisma.funeralCase.findUnique({ where: { id: caseId.data }, select: { id: true, whatsappConsentAt: true, branchId: true } })
+      if (!item || !inScope(branchScope(req, 'cases', 'edit'), item.branchId)) {
         res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
         return
       }

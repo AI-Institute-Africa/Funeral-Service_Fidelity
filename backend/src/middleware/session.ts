@@ -8,7 +8,7 @@ export type SessionClaims = { userId: string; role: 'CUSTOMER' | 'ADMIN' }
 declare global {
   namespace Express {
     interface Request {
-      sessionUser?: SessionClaims & { phoneNumber: string | null }
+      sessionUser?: SessionClaims & { phoneNumber: string | null; assignments: Array<{ role: string; branchId: string | null }> }
     }
   }
 }
@@ -96,10 +96,11 @@ export async function loadSessionUser(req: Request, _res: Response, next: NextFu
   try {
     const user = await prisma.user.findUnique({
       where: { id: claims.userId },
-      select: { id: true, role: true, phoneNumber: true, isActive: true },
+      select: { id: true, role: true, phoneNumber: true, isActive: true, roleAssignments: { select: { role: true, branchId: true } } },
     })
     if (user?.isActive && user.role === claims.role) {
-      req.sessionUser = { userId: user.id, role: user.role, phoneNumber: user.phoneNumber }
+      // Roles are read from the database on every request, so removing a role takes effect immediately.
+      req.sessionUser = { userId: user.id, role: user.role, phoneNumber: user.phoneNumber, assignments: user.role === 'ADMIN' ? user.roleAssignments : [] }
     }
     next()
   } catch (error) {
