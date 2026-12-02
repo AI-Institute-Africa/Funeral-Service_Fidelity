@@ -21,6 +21,7 @@ import { prisma } from '../lib/prisma'
 import { getBoss } from '../lib/jobs/boss'
 import { PrismaAlertStore } from '../alerts/prismaStore'
 import { processOutboxJob } from '../alerts/outbox'
+import { recheckOutboxRow } from '../consent/recheck'
 import { ensureQueues, WHATSAPP_QUEUE_NAME, type SendJob } from '../alerts/queues'
 import { handleBaileysStatus, handleInboundText, isStartText, isStopText } from '../alerts/webhooks'
 import type { OutboxRow, SendResult } from '../alerts/types'
@@ -557,7 +558,7 @@ export async function registerQueueWorker(): Promise<void> {
         const row = await store.get(job.data.outboxId)
         if (!row) continue
         await runWhatsAppInOrder(`outbound:${row.recipient}`, async () => {
-          const outcome = await processOutboxJob({ store, send: sendRow }, row.id)
+          const outcome = await processOutboxJob({ store, send: sendRow, recheckMarketing: recheckOutboxRow() }, row.id)
           await logWhatsAppEvent({
             type: 'QUEUE', status: outcome === 'sent' ? 'SENT' : outcome === 'retry' ? 'RETRIED' : outcome === 'failed' ? 'FAILED' : 'IGNORED',
             phone: row.recipient, details: `Outbox ${row.id} -> ${outcome}`, metadata: { jobId: job.id, outboxId: row.id },

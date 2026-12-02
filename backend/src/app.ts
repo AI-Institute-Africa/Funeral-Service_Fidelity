@@ -15,6 +15,7 @@ import { createWhatsAppRouter } from './routes/whatsappRoutes'
 import { createMemorialRouter } from './routes/memorialRoutes'
 import { createErpRouter } from './routes/erpRoutes'
 import { createAccessRouter } from './routes/accessRoutes'
+import { createConsentRouter } from './consent/routes'
 import { requireAdminSession } from './middleware/session'
 
 /** Async because the alerts runtime connects to the job queue before its routes can be mounted. */
@@ -47,6 +48,7 @@ export async function createApp() {
   app.use('/api/auth', authRouter)
   app.use('/api', createPolicyRouter())
   app.use('/api', createFuneralCaseRouter())
+  app.use('/api', createConsentRouter())
   app.use('/api/admin', requireAdminSession, createAccessRouter())
   app.use('/api/admin', createOperationsRouter())
   app.use('/api', createMemorialRouter())

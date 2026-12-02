@@ -1,4 +1,7 @@
 import type { PrismaClient, AlertOutbox } from '@prisma/client'
+import { PrismaConsentStore } from '../consent/prismaStore'
+import { withdraw } from '../consent/service'
+import type { Purpose } from '../consent/types'
 import type { AlertChannel, AlertEvent, AlertStore, OutboxRow, OutboxStatus } from './types'
 
 // Prisma enums are upper-case; the pipeline uses lower-case strings. Map at the boundary only.
@@ -22,6 +25,9 @@ function toRow(r: AlertOutbox): OutboxRow {
     attempts: r.attempts,
     error: r.error ?? undefined,
     blockedReason: r.blockedReason ?? undefined,
+    marketingPurpose: (r.marketingPurpose ?? undefined) as Purpose | undefined,
+    consentRecordId: r.consentRecordId ?? undefined,
+    campaignId: r.campaignId ?? undefined,
     dedupeKey: r.dedupeKey,
     scheduledFor: r.scheduledFor,
     createdAt: r.createdAt,
@@ -39,7 +45,8 @@ export class PrismaAlertStore implements AlertStore {
         channel: toDbChannel(row.channel), event: row.event, recipient: row.recipient, templateId: row.templateId,
         body: row.body, params: row.params, status: toDbStatus(row.status), provider: row.provider ?? null,
         providerMessageId: row.providerMessageId ?? null, attempts: row.attempts, error: row.error ?? null,
-        blockedReason: row.blockedReason ?? null, dedupeKey: row.dedupeKey, scheduledFor: row.scheduledFor,
+        blockedReason: row.blockedReason ?? null, marketingPurpose: row.marketingPurpose ?? null, consentRecordId: row.consentRecordId ?? null, campaignId: row.campaignId ?? null,
+        dedupeKey: row.dedupeKey, scheduledFor: row.scheduledFor,
       },
     })
     return toRow(created)
@@ -94,6 +101,11 @@ export class PrismaAlertStore implements AlertStore {
   async optOut(channel: AlertChannel, phone: string) {
     const key = { phone, channel: toDbChannel(channel) }
     await this.db.alertOptOut.upsert({ where: { phone_channel: key }, create: key, update: {} })
+    // A STOP also withdraws the person's consent records for that channel, so the privacy centre and the register agree.
+    // The opt-out above already blocks adverts at once; a failure here must never undo it.
+    await withdraw(new PrismaConsentStore(this.db), {
+      phone, channel: channel === 'sms' ? 'SMS' : 'WHATSAPP', source: channel, method: 'stop_reply',
+    }).catch((error: unknown) => console.warn('[consent] Could not record the withdrawal:', error instanceof Error ? error.message : error))
   }
 
   async optIn(channel: AlertChannel, phone: string) {
