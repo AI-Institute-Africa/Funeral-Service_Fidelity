@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { rateLimit } from '../middleware/rateLimit'
 import { answerCustomerQuery } from '../services/ragService'
 
 export function createAssistantRouter() {
@@ -8,7 +9,8 @@ export function createAssistantRouter() {
    * POST /api/assistant/chat
    * RAG-augmented LLM chat for customer support.
    */
-  router.post('/chat', async (req, res) => {
+  // Public help assistant: no sign-in, but capped per caller because each call may reach a paid model.
+  router.post('/chat', rateLimit({ name: 'assistant', windowMs: 60_000, max: 12 }), async (req, res) => {
     try {
       const { message, history } = req.body
 
@@ -17,7 +19,7 @@ export function createAssistantRouter() {
       }
 
       const result = await answerCustomerQuery({
-        query: message.trim(),
+        query: message.trim().slice(0, 2000),
         history: Array.isArray(history) ? history : [],
       })
 

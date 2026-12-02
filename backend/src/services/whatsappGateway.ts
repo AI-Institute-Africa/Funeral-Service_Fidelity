@@ -47,14 +47,15 @@ export type WhatsAppAlertKind =
 const GATEWAY_BASE = process.env.WHATSAPP_GATEWAY_BASE_URL || 'http://localhost:3030'
 const GATEWAY_SEND_URL = `${GATEWAY_BASE}/send`
 const GATEWAY_GROUP_URL = `${GATEWAY_BASE}/create-group`
-const API_KEY = process.env.WHATSAPP_GATEWAY_API_KEY || 'rifts-aiia-gateway-secret'
+// No default: a shared key written into the code would be public. Without one, the gateway is not used.
+const API_KEY = process.env.WHATSAPP_GATEWAY_API_KEY || ''
 
 /**
  * Designated Fidelity Management Operations WhatsApp contact (Fidelity admin desk).
  * All notifications on customer actions are simultaneously copied here.
  */
 export const FIDELITY_OPERATIONS_PHONE =
-  process.env.FIDELITY_OPERATIONS_PHONE || '+263790499962'
+  process.env.FIDELITY_OPERATIONS_PHONE || ''
 
 const caseGroupRegistry = new Map<string, string>()
 
@@ -99,6 +100,8 @@ export async function sendToCaseWhatsAppGroup(params: {
 }
 
 async function callGateway(phone: string, text: string): Promise<WhatsAppSendResult> {
+  if (!API_KEY) return { ok: false, error: 'WhatsApp gateway key is not configured.' }
+  if (!phone) return { ok: false, error: 'No recipient phone number.' }
   try {
     const res = await fetch(GATEWAY_SEND_URL, {
       method: 'POST',

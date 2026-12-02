@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
+import { rateLimit } from '../middleware/rateLimit'
 import { requireSession } from '../middleware/session'
 import { FIDELITY_OPERATIONS_PHONE, sendWhatsAppAlert } from '../services/whatsappGateway'
 
@@ -98,6 +99,9 @@ export function createMemorialRouter(): Router {
     ]],
   ])
   const tributeHits = new Map<string, number[]>()
+  // Visitors write without an account, and tributes can trigger a notification: cap them per caller.
+  const publicWriteLimit = rateLimit({ name: 'memorial-public', windowMs: 10 * 60_000, max: 20 })
+  router.post(['/memorials/:slug/tributes', '/memorials/:slug/offerings'], publicWriteLimit)
   router.use('/me/memorials', requireSession)
 
   function ownedMemorial(req: Request<{ id: string }>, res: Response): StoredMemorial | undefined {
@@ -152,7 +156,11 @@ export function createMemorialRouter(): Router {
 
   // GET /api/memorials/:slug
   router.get('/memorials/:slug', async (req, res) => {
-    const item = Array.from(memorialsStore.values()).find((m) => m.slug === req.params.slug) ?? memorialsStore.get('m-grace')!
+    const item = Array.from(memorialsStore.values()).find((m) => m.slug === req.params.slug)
+    if (!item) {
+      res.status(404).json({ code: 'not_found', message: 'Memorial not found.' })
+      return
+    }
     res.json(withVisiblePhotos(item, req.sessionUser?.userId))
   })
 
