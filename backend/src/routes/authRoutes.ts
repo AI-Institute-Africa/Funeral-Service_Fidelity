@@ -78,11 +78,15 @@ async function consumeOtp(phone: string, code: string): Promise<boolean> {
       where: { phone_purpose: { phone, purpose: 'login' } },
     })
     if (challenge) {
-      if (challenge.expiresAt <= new Date() || challenge.attempts >= OTP_MAX_ATTEMPTS) return false
+      if (challenge.expiresAt <= new Date() || challenge.attempts >= OTP_MAX_ATTEMPTS) {
+        console.warn(`[auth:otp] DB challenge expired or max attempts for ${phone} (attempts=${challenge.attempts}, expiresAt=${challenge.expiresAt.toISOString()})`)
+        return false
+      }
       const expected = Buffer.from(challenge.codeHash, 'hex')
       const actual = Buffer.from(hashOtp(phone, code), 'hex')
       const valid = expected.length === actual.length && expected.length > 0 && timingSafeEqual(expected, actual)
       if (!valid) {
+        console.warn(`[auth:otp] DB hash mismatch for ${phone}`)
         await prisma.otpChallenge.updateMany({
           where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS } },
           data: { attempts: { increment: 1 } },
@@ -93,16 +97,20 @@ async function consumeOtp(phone: string, code: string): Promise<boolean> {
       inMemoryOtpChallenges.delete(phone)
       return removed.count === 1
     }
-  } catch (_dbErr) {
-    // Database offline fallback
+  } catch (dbErr) {
+    console.warn(`[auth:otp] consumeOtp DB error for ${phone}:`, dbErr instanceof Error ? dbErr.message : dbErr)
   }
 
   const mem = inMemoryOtpChallenges.get(phone)
-  if (!mem || mem.expiresAt <= new Date() || mem.attempts >= OTP_MAX_ATTEMPTS) return false
+  if (!mem || mem.expiresAt <= new Date() || mem.attempts >= OTP_MAX_ATTEMPTS) {
+    console.warn(`[auth:otp] Mem challenge missing/expired/maxAttempts for ${phone} (exists=${Boolean(mem)})`)
+    return false
+  }
   const expected = Buffer.from(mem.codeHash, 'hex')
   const actual = Buffer.from(hashOtp(phone, code), 'hex')
   const valid = expected.length === actual.length && expected.length > 0 && timingSafeEqual(expected, actual)
   if (!valid) {
+    console.warn(`[auth:otp] Mem hash mismatch for ${phone}`)
     mem.attempts += 1
     return false
   }
@@ -148,7 +156,7 @@ export function createAuthRouter(): Router {
           update: { codeHash: hashOtp(phone, code), attempts: 0, expiresAt: new Date(now.getTime() + OTP_TTL_MS), lastSentAt: now },
         })
       } catch (dbErr) {
-        // Database offline fallback
+        console.warn(`[auth:otp] upsert DB error for ${phone}:`, dbErr instanceof Error ? dbErr.message : dbErr)
       }
 
       // Send OTP via WhatsApp Gateway and SMS provider in parallel to minimize latency
@@ -374,9 +382,12 @@ export function createAuthRouter(): Router {
   router.post('/me/requests', requireSession, async (req, res) => {
     const parsed = z
       .object({
-        kind: z.enum(['bereavement', 'claim', 'general']),
+        kind: z.enum(['bereavement', 'claim', 'exhumation', 'general']),
         message: z.string().trim().max(600),
         contactPreference: z.enum(['call', 'whatsapp', 'sms', 'email']),
+        deceasedName: z.string().trim().max(120).optional(),
+        currentLocation: z.string().trim().max(240).optional(),
+        destinationAddress: z.string().trim().max(240).optional(),
       })
       .safeParse(req.body)
     if (!parsed.success) {
@@ -386,7 +397,15 @@ export function createAuthRouter(): Router {
     const current = req.sessionUser!
     const user = await publicUser(current.userId)
     const now = new Date().toISOString()
-    const ref = `AR-${Math.floor(1051 + Math.random() * 8900)}`
+    const ref = `${parsed.data.kind === 'exhumation' ? 'EXH' : 'AR'}-${Math.floor(1051 + Math.random() * 8900)}`
+    const exhumationDetails =
+      parsed.data.kind === 'exhumation'
+        ? {
+            ...(parsed.data.deceasedName ? { deceasedName: parsed.data.deceasedName } : {}),
+            ...(parsed.data.currentLocation ? { currentLocation: parsed.data.currentLocation } : {}),
+            ...(parsed.data.destinationAddress ? { destinationAddress: parsed.data.destinationAddress } : {}),
+          }
+        : undefined
     const created: StoredRequest = {
       id: ref,
       reference: ref,
@@ -394,6 +413,8 @@ export function createAuthRouter(): Router {
       contactPreference: parsed.data.contactPreference,
       message: parsed.data.message,
       status: 'received',
+      ...(parsed.data.deceasedName ? { deceasedName: parsed.data.deceasedName } : {}),
+      ...(exhumationDetails ? { exhumationDetails } : {}),
       urgent: parsed.data.kind === 'bereavement',
       actions: ['assign'],
       customer: {
@@ -402,7 +423,17 @@ export function createAuthRouter(): Router {
         phone: user?.phone || current.phoneNumber || '',
         ...(user?.email ? { email: user.email } : {}),
       },
-      statusHistory: [{ status: 'received', label: 'Received', at: now, note: 'Request submitted' }],
+      statusHistory: [
+        {
+          status: 'received',
+          label: 'Received',
+          at: now,
+          note:
+            parsed.data.kind === 'exhumation'
+              ? 'Exhumation request submitted — permit & compliance review initiated'
+              : 'Request submitted',
+        },
+      ],
       createdAt: now,
       updatedAt: now,
     }
@@ -410,10 +441,61 @@ export function createAuthRouter(): Router {
     all.unshift(created)
     saveStoredRequests(all)
 
+    if (parsed.data.kind === 'exhumation') {
+      const exhSteps = [
+        'Applicant identity and proof of relationship',
+        'Original burial record or grave location confirmation',
+        'Written consent from the landowner / cemetery authority',
+        'Exhumation permit from the relevant authority',
+        'Destination burial or reinterment arrangements',
+      ].map((name, index) => ({
+        id: `exh-req-${index + 1}`,
+        name,
+        done: false,
+        notes: '',
+      }))
+      void prisma.operationExhumation
+        .create({
+          data: {
+            id: `exh-${ref.toLowerCase()}`,
+            reference: ref,
+            customerName: created.customer.name,
+            phone: created.customer.phone,
+            deceasedName: parsed.data.deceasedName || 'To be confirmed',
+            address: parsed.data.currentLocation || 'To be confirmed',
+            destinationAddress: parsed.data.destinationAddress || 'To be confirmed',
+            currency: 'USD',
+            requestedAt: now.slice(0, 10),
+            status: 'new',
+            permitReference: '',
+            permitStatus: 'pending',
+            requirements: exhSteps,
+            notes: parsed.data.message,
+            demo: false,
+          },
+        })
+        .catch(() => {})
+
+      if (created.customer.phone) {
+        void notifyDual({
+          customerPhone: created.customer.phone,
+          kind: 'exhumation.received',
+          payload: {
+            reference: ref,
+            deceasedName: parsed.data.deceasedName || 'Family Member',
+            address: parsed.data.currentLocation || 'Current grave site (to be confirmed)',
+            destinationAddress: parsed.data.destinationAddress || 'Destination site (to be confirmed)',
+          },
+          adminAlertKind: 'exhumation.received',
+        })
+      }
+    }
+
     if (created.customer.phone) {
       void dispatchWorkflowNotifications({
         event: 'customer_self_request',
         caseReference: created.reference,
+        deceasedName: parsed.data.deceasedName,
         customer: {
           name: created.customer.name,
           phone: created.customer.phone,

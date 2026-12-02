@@ -14,6 +14,7 @@ import { createAssistantRouter } from './routes/assistantRoutes'
 import { createWhatsAppRouter } from './routes/whatsappRoutes'
 import { createMemorialRouter } from './routes/memorialRoutes'
 import { createErpRouter } from './routes/erpRoutes'
+import { createMarketplaceRouter } from './routes/marketplaceRoutes'
 
 /** Async because the alerts runtime connects to the job queue before its routes can be mounted. */
 export async function createApp() {
@@ -47,6 +48,7 @@ export async function createApp() {
   app.use('/api', createFuneralCaseRouter())
   app.use('/api/admin', createOperationsRouter())
   app.use('/api', createMemorialRouter())
+  app.use('/api', createMarketplaceRouter())
   app.use('/api/assistant', createAssistantRouter())
   app.use('/api/whatsapp', createWhatsAppRouter())
   app.use('/api/erp', createErpRouter())

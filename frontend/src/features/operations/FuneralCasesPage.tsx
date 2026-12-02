@@ -20,15 +20,44 @@ import { loadOperationsState } from './store'
 import './cases.css'
 
 function buildClientStages(item: FuneralCaseRecord): CaseStage[] {
+  const serverStages = item.stages
   const opsState = loadOperationsState()
   const matchedOps = opsState.cases.find((c) => c.reference === item.reference || c.id === item.id)
-  if (matchedOps && matchedOps.stages.length > 0) {
-    return matchedOps.stages.map((stage, idx) => ({
-      ...stage,
-      assignedTo: stage.assignedTo || createCaseStages()[idx]?.assignedTo || '',
-      steps: stage.steps && stage.steps.length > 0 ? stage.steps : createDefaultTaskSteps(stage.label),
-      logbook: stage.logbook ?? [],
-    }))
+  const sourceStages =
+    serverStages && serverStages.length > 0
+      ? serverStages
+      : matchedOps && matchedOps.stages.length > 0
+        ? matchedOps.stages
+        : null
+
+  if (sourceStages) {
+    const defaults = createCaseStages()
+    return sourceStages.map((stage, idx) => {
+      const steps = stage.steps && stage.steps.length > 0 ? stage.steps : createDefaultTaskSteps(stage.label)
+      const allDone = steps.length > 0 && steps.every((s) => s.done)
+      const anyDone = steps.some((s) => s.done)
+      const latestCompletedAt = steps
+        .map((s) => s.completedAt)
+        .filter((v): v is string => Boolean(v))
+        .sort()
+        .at(-1)
+      let status = stage.status
+      let actualAt = stage.actualAt
+      if (allDone && status !== 'completed') {
+        status = 'completed'
+        actualAt = actualAt || latestCompletedAt
+      } else if (anyDone && status === 'not-started') {
+        status = 'in-progress'
+      }
+      return {
+        ...stage,
+        status,
+        actualAt,
+        assignedTo: stage.assignedTo || defaults[idx]?.assignedTo || '',
+        steps,
+        logbook: stage.logbook ?? [],
+      }
+    })
   }
 
   const defaults = createCaseStages()
@@ -77,7 +106,17 @@ function FuneralCasesPage() {
   }
 
   useEffect(() => {
-    if (user) void Promise.resolve().then(loadCases)
+    if (!user) return
+    void Promise.resolve().then(loadCases)
+    const timer = window.setInterval(() => {
+      void loadCases()
+    }, 15_000)
+    const onFocus = () => void loadCases()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [user])
 
   const handleDocumentUpload = async (
@@ -153,7 +192,7 @@ function FuneralCasesPage() {
             const progressPct = stages.length ? Math.round((completedCount / stages.length) * 100) : 0
             const burialDoc = item.documents?.find((d) => d.type === 'BURIAL_ORDER')
             const policeDoc = item.documents?.find((d) => d.type === 'POLICE_CLEARANCE')
-            const leadStaff = getStaffContact(item.assignedStaff?.name) ?? getStaffContact('Nomsa Ndlovu')
+            const leadStaff = getStaffContact(item.assignedStaff?.name || item.coordinator) ?? getStaffContact('Nomsa Ndlovu')
 
             return (
               <article className="card cases__card" key={item.id}>

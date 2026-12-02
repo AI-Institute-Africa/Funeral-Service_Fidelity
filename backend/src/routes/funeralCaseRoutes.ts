@@ -117,6 +117,8 @@ function asPublicCase(item: {
   createdAt: Date
   assignedStaff?: { id: string; phoneNumber: string | null; adminProfile: { firstName: string; lastName: string } | null } | null
   whatsappGroup?: { status: string; error: string | null; participants: { displayName: string; phoneNumber: string; relationship: string | null; participantType: string; addedAt: Date | null; removedAt: Date | null }[] } | null
+  stages?: unknown
+  coordinator?: string
 }) {
   return {
     id: item.id,
@@ -142,6 +144,8 @@ function asPublicCase(item: {
       name: `${item.assignedStaff.adminProfile?.firstName ?? ''} ${item.assignedStaff.adminProfile?.lastName ?? ''}`.trim(),
       phoneNumber: item.assignedStaff.phoneNumber,
     } : null,
+    ...(item.coordinator ? { coordinator: item.coordinator } : {}),
+    ...(Array.isArray(item.stages) ? { stages: item.stages } : {}),
     documents: (inMemoryCaseDocuments.get(item.id) ?? []).map(({ id, type, fileName, status, uploadedAt }) => ({ id, type, fileName, status, uploadedAt })),
     trackingEvents: buildDefaultTrackingEvents(item, inMemoryCaseDocuments.get(item.id) ?? []),
     whatsappGroup: item.whatsappGroup ? {
@@ -224,7 +228,29 @@ export function createFuneralCaseRouter(): Router {
         orderBy: { createdAt: 'desc' },
       })
       if (cases && cases.length) {
-        res.json(cases.map(asPublicCase))
+        const refs = cases.map((c) => c.reference)
+        const ids = cases.map((c) => c.id)
+        const opsCases = await prisma.operationCase
+          .findMany({
+            where: {
+              OR: [{ reference: { in: refs } }, { id: { in: ids } }],
+            },
+          })
+          .catch(() => [])
+        const opsByKey = new Map<string, (typeof opsCases)[number]>()
+        for (const op of opsCases) {
+          opsByKey.set(op.reference, op)
+          opsByKey.set(op.id, op)
+        }
+        res.json(
+          cases.map((c) => {
+            const matchedOps = opsByKey.get(c.reference) ?? opsByKey.get(c.id)
+            return asPublicCase({
+              ...c,
+              ...(matchedOps ? { stages: matchedOps.stages, coordinator: matchedOps.coordinator } : {}),
+            })
+          }),
+        )
         return
       }
     } catch (dbErr) {

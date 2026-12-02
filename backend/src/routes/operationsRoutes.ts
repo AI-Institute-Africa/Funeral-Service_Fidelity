@@ -1313,11 +1313,13 @@ export function createOperationsRouter(): Router {
     const now = new Date().toISOString()
     const rawKind = String(body.kind || 'general')
     const kind: StoredRequest['kind'] =
-      rawKind === 'bereavement' || rawKind === 'funeral_support' || rawKind === 'repatriation' || rawKind === 'exhumation'
+      rawKind === 'bereavement' || rawKind === 'funeral_support' || rawKind === 'repatriation'
         ? 'bereavement'
-        : rawKind === 'claim'
-          ? 'claim'
-          : 'general'
+        : rawKind === 'exhumation'
+          ? 'exhumation'
+          : rawKind === 'claim'
+            ? 'claim'
+            : 'general'
     const ref = String(body.reference || `AR-${Math.floor(1051 + Math.random() * 8900)}`)
     const created: StoredRequest = {
       id: ref,

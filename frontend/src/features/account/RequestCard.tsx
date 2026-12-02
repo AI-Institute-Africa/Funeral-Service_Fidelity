@@ -3,6 +3,7 @@ import { StatusChip, type StatusTone } from '@/components/ui/StatusChip'
 import { formatRelativeDays, formatServiceTime } from '@/lib/format'
 import { useCancelRequest } from './queries'
 import {
+  EXHUMATION_STEPS,
   requestKindLabel,
   REQUEST_STEPS,
   type AssistanceRequest,
@@ -11,7 +12,12 @@ import {
   type StatusHistoryEntry,
 } from './data'
 
-const kindIcon: Record<RequestKind, IconName> = { bereavement: 'heart', claim: 'file', general: 'chat' }
+const kindIcon: Record<RequestKind, IconName> = {
+  bereavement: 'heart',
+  claim: 'file',
+  exhumation: 'archive',
+  general: 'chat',
+}
 
 const statusTone: Record<RequestStatus, StatusTone> = {
   received: 'info',
@@ -21,8 +27,11 @@ const statusTone: Record<RequestStatus, StatusTone> = {
   cancelled: 'danger',
 }
 
-const statusLabel = (status: RequestStatus) =>
-  status === 'cancelled' ? 'Cancelled' : (REQUEST_STEPS.find((step) => step.value === status)?.label ?? status)
+const statusLabel = (status: RequestStatus, kind?: RequestKind) => {
+  if (status === 'cancelled') return 'Cancelled'
+  const steps = kind === 'exhumation' ? EXHUMATION_STEPS : REQUEST_STEPS
+  return steps.find((step) => step.value === status)?.label ?? status
+}
 
 function buildHistory(request: AssistanceRequest): StatusHistoryEntry[] {
   if (request.statusHistory && request.statusHistory.length > 0) {
@@ -72,7 +81,8 @@ type RequestCardProps = {
 
 export function RequestCard({ request, compact = false }: RequestCardProps) {
   const cancel = useCancelRequest()
-  const currentIndex = REQUEST_STEPS.findIndex((step) => step.value === request.status)
+  const steps = request.kind === 'exhumation' ? EXHUMATION_STEPS : REQUEST_STEPS
+  const currentIndex = steps.findIndex((step) => step.value === request.status)
   const history = compact ? [] : buildHistory(request)
   const canCancel = !compact && request.status !== 'complete' && request.status !== 'cancelled'
 
@@ -88,15 +98,27 @@ export function RequestCard({ request, compact = false }: RequestCardProps) {
             {request.reference} · {formatRelativeDays(request.createdAt)}
           </span>
         </div>
-        <StatusChip tone={statusTone[request.status]}>{statusLabel(request.status)}</StatusChip>
+        <StatusChip tone={statusTone[request.status]}>{statusLabel(request.status, request.kind)}</StatusChip>
       </div>
+
+      {!compact && request.kind === 'exhumation' && request.exhumationDetails && (
+        <p className="request-card__message">
+          {request.exhumationDetails.deceasedName ? `Deceased: ${request.exhumationDetails.deceasedName}` : ''}
+          {request.exhumationDetails.currentLocation
+            ? `${request.exhumationDetails.deceasedName ? ' · ' : ''}From: ${request.exhumationDetails.currentLocation}`
+            : ''}
+          {request.exhumationDetails.destinationAddress
+            ? ` → To: ${request.exhumationDetails.destinationAddress}`
+            : ''}
+        </p>
+      )}
 
       {!compact && request.message && <p className="request-card__message">“{request.message}”</p>}
 
       {!compact && (
         <>
           <ol className="stepper" aria-label="Request progress">
-            {REQUEST_STEPS.map((step, index) => (
+            {steps.map((step, index) => (
               <li
                 key={step.value}
                 className={`stepper__step${index < currentIndex ? ' is-done' : ''}${index === currentIndex ? ' is-current' : ''}`}
