@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { requireAdminSession, requireSession } from '../middleware/session'
 import { bridgeSyncCaseGroup } from '../whatsapp/bridgeClient'
-import { createWhatsAppFuneralGroup, sendToCaseWhatsAppGroup } from '../services/whatsappGateway'
+import { sendToCaseWhatsAppGroup } from '../services/whatsappGateway'
 import { assignmentSchema, caseDocumentSchema, caseIdSchema, caseInputSchema, relativeSchema } from '../cases/validation'
 import { dispatchWorkflowNotifications } from '../services/multiChannelNotifier'
 
@@ -170,72 +170,29 @@ async function syncWhatsAppGroup(caseId: string): Promise<void> {
   })
 }
 
-const inMemoryStaff = [
-  { id: 'staff-nomsa', name: 'Nomsa Ndlovu', jobTitle: 'Head of Funeral Operations', phoneNumber: '+263773000333' },
-  { id: 'staff-tariro', name: 'Tariro Chikwanha', jobTitle: 'Senior Case Lead', phoneNumber: '+263790499962' },
-  { id: 'staff-farai', name: 'Farai Gumbo', jobTitle: 'Mortuary & Logistics Lead', phoneNumber: '+263772555666' },
-  { id: 'staff-blessing', name: 'Blessing Moyo', jobTitle: 'Transport & Fleet', phoneNumber: '+263771888999' },
-  { id: 'staff-chipo', name: 'Chipo Dube', jobTitle: 'Chapel & Ceremonies', phoneNumber: '+263773000222' },
-]
-
-const inMemoryFuneralCases: any[] = [
-  {
-    id: 'fc-nyathi-001',
-    reference: 'FLA-CASE-2025-091',
-    caseType: 'POLICY_COVERED',
-    status: 'ACTIVE_PREPARATION',
-    reporterName: 'Sipho Moyo',
-    contactPhone: '+263772123456',
-    deceasedName: 'Grace Nyathi',
-    dateOfDeath: new Date('2025-09-03'),
-    serviceLocation: 'Brethren in Christ Church, Bulawayo',
-    funeralAt: new Date('2025-09-10T10:00:00.000Z'),
-    funeralLocation: 'West Park Cemetery, Bulawayo',
-    requestedPlan: 'Executive Plan',
-    applicationChannel: 'PORTAL',
-    applicationLocation: 'Bulawayo',
-    requestedServices: ['Hearse Transport', 'Casket Lowering Gear', 'Family Bus', 'Wreath Placement'],
-    policyNumber: 'FLA-318227',
-    coverageReviewStatus: 'VERIFIED',
-    createdAt: new Date('2025-09-04T08:00:00.000Z'),
-    assignedStaff: {
-      id: 'staff-1',
-      phoneNumber: '+263790499962',
-      adminProfile: { firstName: 'Tariro', lastName: 'Chikwanha' },
-    },
-    whatsappGroup: {
-      status: 'ACTIVE',
-      error: null,
-      participants: [
-        { displayName: 'Sipho Moyo', phoneNumber: '+263772123456', participantType: 'REPORTER', addedAt: new Date(), removedAt: null, relationship: 'Son' },
-        { displayName: 'Tariro Chikwanha', phoneNumber: '+263790499962', participantType: 'FUNERAL_DIRECTOR', addedAt: new Date(), removedAt: null, relationship: 'Coordinator' },
-      ],
-    },
-  },
-]
 export function createFuneralCaseRouter(): Router {
   const router = Router()
 
-  router.get('/me/funeral-cases', requireSession, async (req, res) => {
+  router.get('/me/funeral-cases', requireSession, async (req, res, next) => {
     try {
       const cases = await prisma.funeralCase.findMany({
         where: { reporterUserId: req.sessionUser!.userId },
         include: { assignedStaff: { select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true } } } }, whatsappGroup: { include: { participants: true } } },
         orderBy: { createdAt: 'desc' },
       })
-      if (cases && cases.length) {
-        res.json(cases.map(asPublicCase))
-        return
-      }
-    } catch (dbErr) {
-      // In-memory fallback
+      res.json(cases.map(asPublicCase))
+    } catch (error) {
+      next(error)
     }
-    res.json(inMemoryFuneralCases.map(asPublicCase))
   })
 
   router.post('/me/funeral-cases', requireSession, async (req, res, next) => {
     try {
-      const contactPhone = req.sessionUser?.phoneNumber || (typeof req.body?.contactPhone === 'string' && req.body.contactPhone.trim()) || '+263772000111'
+      const contactPhone = req.sessionUser?.phoneNumber || (typeof req.body?.contactPhone === 'string' ? req.body.contactPhone.trim() : '')
+      if (!contactPhone) {
+        res.status(422).json({ code: 'validation_failed', message: 'A contact phone number is required to register a case.' })
+        return
+      }
       const parsed = caseInputSchema.safeParse(req.body)
       if (!parsed.success) {
         res.status(422).json({ code: 'validation_failed', message: parsed.error.issues[0]?.message ?? 'Check the case details.' })
@@ -255,7 +212,7 @@ export function createFuneralCaseRouter(): Router {
       const caseReference = reference()
       const now = new Date()
 
-      try {
+      {
         let policy: { policyNumber: string; status: 'ACTIVE' | 'GRACE' | 'LAPSED' } | null = null
         let member: { id: string } | null = null
         if (input.caseType === 'POLICY_COVERED' && cleanPolicyNumber) {
@@ -335,13 +292,6 @@ export function createFuneralCaseRouter(): Router {
           return created
         })
 
-        void createWhatsAppFuneralGroup({
-          caseReference: item.reference,
-          deceasedName: item.deceasedName || undefined,
-          customerName: item.reporterName,
-          familyPhone: item.contactPhone,
-        })
-
         if (input.whatsappConsent) await syncWhatsAppGroup(item.id)
         const updated = await prisma.funeralCase.findUniqueOrThrow({
           where: { id: item.id },
@@ -350,47 +300,6 @@ export function createFuneralCaseRouter(): Router {
         if (initialDocs.length) inMemoryCaseDocuments.set(item.id, initialDocs)
         res.status(201).json(asPublicCase(updated))
         return
-      } catch (_dbErr) {
-        const reporterName = input.reporterName.trim() || 'Fidelity Customer'
-        const memoryItem = {
-          id,
-          reference: caseReference,
-          caseType: input.caseType,
-          status: input.caseType === 'POLICY_COVERED' ? 'UNDER_REVIEW' : 'NEW',
-          reporterName,
-          contactPhone,
-          deceasedName: input.deceasedName?.trim() ?? null,
-          dateOfDeath: input.dateOfDeath ? new Date(`${input.dateOfDeath}T00:00:00.000Z`) : null,
-          serviceLocation: input.serviceLocation?.trim() ?? null,
-          funeralAt: input.funeralAt ? new Date(input.funeralAt) : null,
-          funeralLocation: input.funeralLocation?.trim() ?? null,
-          requestedPlan: input.requestedPlan?.trim() ?? null,
-          applicationChannel: input.applicationChannel ?? null,
-          applicationLocation: input.applicationLocation?.trim() ?? null,
-          requestedServices: input.requestedServices,
-          policyNumber: cleanPolicyNumber ?? null,
-          coverageReviewStatus: input.caseType === 'POLICY_COVERED' ? 'PENDING' : 'NOT_APPLICABLE',
-          createdAt: now,
-          assignedStaff: null,
-          whatsappGroup: {
-            status: input.whatsappConsent ? 'ACTIVE' : 'NOT_REQUESTED',
-            error: null,
-            participants: input.whatsappConsent
-              ? [{ displayName: reporterName, phoneNumber: contactPhone, participantType: 'REPORTER', addedAt: now, removedAt: null, relationship: null }]
-              : [],
-          },
-        }
-        if (initialDocs.length) inMemoryCaseDocuments.set(memoryItem.id, initialDocs)
-        inMemoryFuneralCases.unshift(memoryItem)
-
-        void createWhatsAppFuneralGroup({
-          caseReference: memoryItem.reference,
-          deceasedName: memoryItem.deceasedName || undefined,
-          customerName: memoryItem.reporterName,
-          familyPhone: memoryItem.contactPhone,
-        })
-
-        res.status(201).json(asPublicCase(memoryItem))
       }
     } catch (error) {
       next(error)
@@ -404,7 +313,18 @@ export function createFuneralCaseRouter(): Router {
         res.status(422).json({ code: 'validation_failed', message: parsed.error.issues[0]?.message ?? 'Provide a valid document file.' })
         return
       }
-      const caseId = String(req.params.caseId)
+      const caseIdParsed = caseIdSchema.safeParse(req.params.caseId)
+      const ownCase = caseIdParsed.success
+        ? await prisma.funeralCase.findFirst({
+            where: { id: caseIdParsed.data, reporterUserId: req.sessionUser!.userId },
+            select: { id: true, reference: true, deceasedName: true, contactPhone: true, whatsappConsentAt: true },
+          })
+        : null
+      if (!ownCase) {
+        res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+        return
+      }
+      const caseId = ownCase.id
       const existing = inMemoryCaseDocuments.get(caseId) ?? []
       const nextDoc: StoredCaseDocument = {
         id: randomUUID(),
@@ -417,12 +337,11 @@ export function createFuneralCaseRouter(): Router {
       const filtered = existing.filter((doc) => doc.type !== parsed.data.type)
       inMemoryCaseDocuments.set(caseId, [...filtered, nextDoc])
 
-      const memCase = inMemoryFuneralCases.find((item) => item.id === caseId)
-      if (memCase) {
+      if (ownCase.whatsappConsentAt) {
         void sendToCaseWhatsAppGroup({
-          caseReference: memCase.reference,
-          familyPhone: memCase.contactPhone,
-          message: `📄 Document uploaded for ${memCase.deceasedName || memCase.reference}: ${parsed.data.type === 'BURIAL_ORDER' ? 'Burial Order' : 'Police Clearance'} (${parsed.data.fileName})`,
+          caseReference: ownCase.reference,
+          familyPhone: ownCase.contactPhone,
+          message: `📄 Document uploaded for ${ownCase.deceasedName || ownCase.reference}: ${parsed.data.type === 'BURIAL_ORDER' ? 'Burial Order' : 'Police Clearance'} (${parsed.data.fileName})`,
         }).catch(() => {})
       }
 
@@ -529,7 +448,7 @@ export function createFuneralCaseRouter(): Router {
     }
   })
 
-  router.get('/admin/funeral-cases', requireAdminSession, async (_req, res) => {
+  router.get('/admin/funeral-cases', requireAdminSession, async (_req, res, next) => {
     try {
       const cases = await prisma.funeralCase.findMany({
         include: {
@@ -539,70 +458,32 @@ export function createFuneralCaseRouter(): Router {
         orderBy: { createdAt: 'desc' },
         take: 200,
       })
-      if (cases && cases.length) {
-        res.json(cases.map(asPublicCase))
-        return
-      }
-    } catch (_dbErr) {
-      // In-memory fallback
+      res.json(cases.map(asPublicCase))
+    } catch (error) {
+      next(error)
     }
-    res.json(inMemoryFuneralCases.map(asPublicCase))
   })
 
-  router.get('/admin/funeral-cases/staff', requireAdminSession, async (_req, res) => {
+  router.get('/admin/funeral-cases/staff', requireAdminSession, async (_req, res, next) => {
     try {
       const staff = await prisma.user.findMany({
         where: { role: 'ADMIN', isActive: true },
         select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true, jobTitle: true } } },
         orderBy: { createdAt: 'asc' },
       })
-      if (staff && staff.length) {
-        res.json(staff.map((item) => ({
-          id: item.id,
-          name: `${item.adminProfile?.firstName ?? ''} ${item.adminProfile?.lastName ?? ''}`.trim(),
-          jobTitle: item.adminProfile?.jobTitle,
-          phoneNumber: item.phoneNumber,
-        })))
-        return
-      }
-    } catch (_dbErr) {
-      // In-memory staff fallback
+      res.json(staff.map((item) => ({
+        id: item.id,
+        name: `${item.adminProfile?.firstName ?? ''} ${item.adminProfile?.lastName ?? ''}`.trim(),
+        jobTitle: item.adminProfile?.jobTitle,
+        phoneNumber: item.phoneNumber,
+      })))
+    } catch (error) {
+      next(error)
     }
-    res.json(inMemoryStaff)
   })
 
   router.post('/admin/funeral-cases/:caseId/assign', requireAdminSession, async (req, res, next) => {
     try {
-      const staffUserId = typeof req.body?.staffUserId === 'string' ? req.body.staffUserId.trim() : ''
-      if (!staffUserId) {
-        res.status(422).json({ code: 'validation_failed', message: 'Choose an active Fidelity staff member. People assigned must be Fidelity Staff members only.' })
-        return
-      }
-      const memStaff = inMemoryStaff.find((s) => s.id === staffUserId)
-      const memCase = inMemoryFuneralCases.find((item) => item.id === req.params.caseId)
-      if (memCase) {
-        if (!memStaff) {
-          res.status(422).json({ code: 'invalid_staff', message: 'That Fidelity staff account is not active. People assigned must be Fidelity Staff members only.' })
-          return
-        }
-        const [firstName, ...rest] = memStaff.name.split(' ')
-        memCase.assignedStaff = {
-          id: memStaff.id,
-          phoneNumber: memStaff.phoneNumber,
-          adminProfile: { firstName, lastName: rest.join(' ') },
-        }
-        memCase.status = 'ASSIGNED'
-        void dispatchWorkflowNotifications({
-          event: 'case_assigned',
-          caseReference: memCase.reference,
-          deceasedName: memCase.deceasedName || undefined,
-          customer: { name: memCase.reporterName, phone: memCase.contactPhone },
-          assignedStaff: { name: memStaff.name, phone: memStaff.phoneNumber },
-        })
-        res.json(asPublicCase(memCase))
-        return
-      }
-
       const parsed = assignmentSchema.safeParse(req.body)
       if (!parsed.success) {
         res.status(422).json({ code: 'validation_failed', message: 'Choose an active Fidelity staff member. People assigned must be Fidelity Staff members only.' })

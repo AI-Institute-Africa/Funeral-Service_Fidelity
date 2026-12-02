@@ -14,7 +14,15 @@ declare global {
 }
 
 export const SESSION_COOKIE = 'sid'
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+
+/** Reads values such as "7d", "12h", "30m" or a plain number of seconds. */
+export function parseDurationSeconds(value: string, fallback: number): number {
+  const match = /^(\d+)\s*([smhd]?)$/i.exec(value.trim())
+  if (!match) return fallback
+  const units: Record<string, number> = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
+  return Number(match[1]) * units[match[2].toLowerCase()]
+}
+const SESSION_TTL_SECONDS = parseDurationSeconds(env.jwtExpiresIn, 7 * 24 * 60 * 60)
 
 function sign(payload: string): string {
   return createHmac('sha256', env.jwtSecret).update(payload).digest('base64url')
@@ -95,18 +103,14 @@ export async function loadSessionUser(req: Request, _res: Response, next: NextFu
     }
     next()
   } catch (error) {
-    req.sessionUser = { userId: claims.userId, role: claims.role, phoneNumber: null }
+    // Fail closed: if the user cannot be verified against the database, the request stays unauthenticated.
+    console.error('[session] Could not verify the session user:', error instanceof Error ? error.message : error)
     next()
   }
 }
 
 export function requireSession(req: Request, res: Response, next: NextFunction) {
   if (!req.sessionUser) {
-    if (!env.isProduction) {
-      req.sessionUser = { userId: 'u-moyo', role: 'CUSTOMER', phoneNumber: '+263772123456' }
-      next()
-      return
-    }
     res.status(401).json({ code: 'unauthenticated', message: 'Sign in to continue.' })
     return
   }
@@ -115,20 +119,10 @@ export function requireSession(req: Request, res: Response, next: NextFunction) 
 
 export function requireAdminSession(req: Request, res: Response, next: NextFunction) {
   if (!req.sessionUser) {
-    if (!env.isProduction) {
-      req.sessionUser = { userId: 'admin-demo', role: 'ADMIN', phoneNumber: '+263790499962' }
-      next()
-      return
-    }
     res.status(401).json({ code: 'unauthenticated', message: 'Sign in to continue.' })
     return
   }
   if (req.sessionUser.role !== 'ADMIN') {
-    if (!env.isProduction) {
-      req.sessionUser.role = 'ADMIN'
-      next()
-      return
-    }
     res.status(403).json({ code: 'forbidden', message: 'Administrator access is required.' })
     return
   }

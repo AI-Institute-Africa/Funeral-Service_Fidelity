@@ -3,13 +3,12 @@ import dotenv from 'dotenv'
 dotenv.config()
 
 const nodeEnv = process.env.NODE_ENV || 'development'
-const DEVELOPMENT_JWT_SECRET = 'development-secret-change-me'
-const jwtSecret = process.env.JWT_SECRET || DEVELOPMENT_JWT_SECRET
+const jwtSecret = process.env.JWT_SECRET || ''
 
-// Never boot production with a fallback/sample secret. Fail fast instead.
-if (nodeEnv === 'production' && (jwtSecret === DEVELOPMENT_JWT_SECRET || jwtSecret.length < 32)) {
+// No environment runs on a missing or sample secret: sessions and sign-in codes are signed with it.
+if (jwtSecret.length < 32 || jwtSecret === 'development-secret-change-me') {
   throw new Error(
-    'JWT_SECRET must be set to a strong value (32+ characters) when NODE_ENV=production.',
+    'JWT_SECRET must be set to a strong value (32+ characters) in every environment. Generate one with: node -e "console.log(require(\'node:crypto\').randomBytes(48).toString(\'base64url\'))"',
   )
 }
 

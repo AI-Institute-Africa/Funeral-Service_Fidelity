@@ -1,4 +1,6 @@
 import { Router } from 'express'
+import { rateLimit } from '../middleware/rateLimit'
+import { requireAdminSession, requireSession } from '../middleware/session'
 import {
   createWhatsAppFuneralGroup,
   notifyDual,
@@ -14,12 +16,14 @@ import {
 
 export function createWhatsAppRouter() {
   const router = Router()
+  // Every route here can message a phone number: always sign-in first, and cap the volume per caller.
+  router.use(rateLimit({ name: 'whatsapp', windowMs: 60_000, max: 30, key: (req) => req.sessionUser?.userId ?? req.ip ?? 'unknown' }))
 
   /**
    * GET /api/whatsapp/staff-list
    * Returns directory of Fidelity operations staff for case & task assignment.
    */
-  router.get('/staff-list', (_req, res) => {
+  router.get('/staff-list', requireAdminSession, (_req, res) => {
     res.json(KNOWN_STAFF)
   })
 
@@ -27,7 +31,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/send-notification
    * Sends structured operational notifications or custom messages to customer phone and Fidelity desk.
    */
-  router.post('/send-notification', async (req, res) => {
+  router.post('/send-notification', requireAdminSession, async (req, res) => {
     try {
       const { phone, kind, payload, customMessage, copyAdmin } = req.body
 
@@ -68,7 +72,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/create-case-group
    * Creates an automatic dedicated WhatsApp Funeral Group for timeline coordination.
    */
-  router.post('/create-case-group', async (req, res) => {
+  router.post('/create-case-group', requireAdminSession, async (req, res) => {
     try {
       const { caseReference, deceasedName, customerName, familyPhone, coordinatorPhone } = req.body
 
@@ -102,7 +106,7 @@ export function createWhatsAppRouter() {
    * Dispatches WhatsApp alerts for incoming customer funeral assistance requests,
    * creating an automatic coordination group and alerting operations triage.
    */
-  router.post('/notify-assistance', async (req, res) => {
+  router.post('/notify-assistance', requireSession, async (req, res) => {
     try {
       const { reference, customerName, customerPhone, customerEmail, kindLabel, message, contactPreference } = req.body
 
@@ -149,7 +153,7 @@ export function createWhatsAppRouter() {
    * Notifies assigned staff member via WhatsApp, Email, SMS,
    * AND notifies customer via WhatsApp, Email, SMS, or Call.
    */
-  router.post('/notify-assignment', async (req, res) => {
+  router.post('/notify-assignment', requireAdminSession, async (req, res) => {
     try {
       const {
         caseReference,
@@ -204,7 +208,7 @@ export function createWhatsAppRouter() {
    * Notifies staff member via WhatsApp, Email, and SMS AND broadcasts to the case WhatsApp group simultaneously
    * when assigned a task, stage, or checklist item (or when a task logbook entry is recorded).
    */
-  router.post('/notify-task', async (req, res) => {
+  router.post('/notify-task', requireAdminSession, async (req, res) => {
     try {
       const {
         caseReference,
@@ -279,7 +283,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/notify-walkin
    * Dispatches notifications when a walk-in request is logged.
    */
-  router.post('/notify-walkin', async (req, res) => {
+  router.post('/notify-walkin', requireAdminSession, async (req, res) => {
     try {
       const {
         caseReference,
@@ -339,7 +343,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/notify-chema
    * Sends notifications for Chema Wallet contributions, verification requests and disbursements.
    */
-  router.post('/notify-chema', async (req, res) => {
+  router.post('/notify-chema', requireSession, async (req, res) => {
     try {
       const {
         type = 'contribution',

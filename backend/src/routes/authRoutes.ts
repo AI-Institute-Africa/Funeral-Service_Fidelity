@@ -10,19 +10,13 @@ import {
   saveStoredRequests,
   type StoredRequest,
 } from '../lib/fallbackPortalStore'
-import {
-  createFallbackUser,
-  findFallbackUserById,
-  findFallbackUserByPhone,
-  updateFallbackUser,
-} from '../lib/fallbackUsers'
 import { prisma } from '../lib/prisma'
+import { rateLimit } from '../middleware/rateLimit'
 import { clearSessionCookie, requireSession, setSessionCookie } from '../middleware/session'
 
 const OTP_TTL_MS = 5 * 60_000
 const OTP_RESEND_MS = 60_000
 const OTP_MAX_ATTEMPTS = 5
-const inMemoryOtpChallenges = new Map<string, { codeHash: string; expiresAt: Date; attempts: number; lastSentAt: Date }>()
 
 const phoneSchema = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Enter a valid phone number with country code.')
 const otpSchema = z.string().regex(/^\d{6}$/, 'Enter the six-digit code.')
@@ -37,83 +31,55 @@ function normaliseName(name: string): { firstName: string; lastName: string } {
 }
 
 async function publicUser(userId: string) {
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { customerProfile: true, adminProfile: true },
-    })
-    if (!user || !user.isActive) return null
-    const name = user.customerProfile
-      ? `${user.customerProfile.firstName} ${user.customerProfile.lastName}`.trim()
-      : `${user.adminProfile?.firstName ?? ''} ${user.adminProfile?.lastName ?? ''}`.trim()
-    if (!user.phoneNumber || !name) return null
-    return {
-      id: user.id,
-      name,
-      phone: user.phoneNumber,
-      ...(user.email ? { email: user.email } : {}),
-      role: user.role === 'ADMIN' ? 'admin' as const : 'customer' as const,
-      language: (user.customerProfile?.preferredLanguage === 'sn' || user.customerProfile?.preferredLanguage === 'nd'
-        ? user.customerProfile.preferredLanguage
-        : 'en') as 'en' | 'sn' | 'nd',
-    }
-  } catch {
-    // Database offline fallback: read from local persistent store instead of hardcoding a single demo user.
-    const fallback = findFallbackUserById(userId)
-    if (!fallback) return null
-    return {
-      id: fallback.id,
-      name: fallback.name,
-      phone: fallback.phone,
-      ...(fallback.email ? { email: fallback.email } : {}),
-      role: fallback.role === 'ADMIN' ? 'admin' as const : 'customer' as const,
-      language: fallback.language,
-    }
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { customerProfile: true, adminProfile: true },
+  })
+  if (!user || !user.isActive) return null
+  const name = user.customerProfile
+    ? `${user.customerProfile.firstName} ${user.customerProfile.lastName}`.trim()
+    : `${user.adminProfile?.firstName ?? ''} ${user.adminProfile?.lastName ?? ''}`.trim()
+  if (!user.phoneNumber || !name) return null
+  return {
+    id: user.id,
+    name,
+    phone: user.phoneNumber,
+    ...(user.email ? { email: user.email } : {}),
+    role: user.role === 'ADMIN' ? 'admin' as const : 'customer' as const,
+    language: (user.customerProfile?.preferredLanguage === 'sn' || user.customerProfile?.preferredLanguage === 'nd'
+      ? user.customerProfile.preferredLanguage
+      : 'en') as 'en' | 'sn' | 'nd',
   }
 }
 
 async function consumeOtp(phone: string, code: string): Promise<boolean> {
-  try {
-    const challenge = await prisma.otpChallenge.findUnique({
-      where: { phone_purpose: { phone, purpose: 'login' } },
-    })
-    if (challenge) {
-      if (challenge.expiresAt <= new Date() || challenge.attempts >= OTP_MAX_ATTEMPTS) return false
-      const expected = Buffer.from(challenge.codeHash, 'hex')
-      const actual = Buffer.from(hashOtp(phone, code), 'hex')
-      const valid = expected.length === actual.length && expected.length > 0 && timingSafeEqual(expected, actual)
-      if (!valid) {
-        await prisma.otpChallenge.updateMany({
-          where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS } },
-          data: { attempts: { increment: 1 } },
-        })
-        return false
-      }
-      const removed = await prisma.otpChallenge.deleteMany({ where: { id: challenge.id, codeHash: challenge.codeHash } })
-      inMemoryOtpChallenges.delete(phone)
-      return removed.count === 1
-    }
-  } catch (_dbErr) {
-    // Database offline fallback
-  }
-
-  const mem = inMemoryOtpChallenges.get(phone)
-  if (!mem || mem.expiresAt <= new Date() || mem.attempts >= OTP_MAX_ATTEMPTS) return false
-  const expected = Buffer.from(mem.codeHash, 'hex')
+  const challenge = await prisma.otpChallenge.findUnique({
+    where: { phone_purpose: { phone, purpose: 'login' } },
+  })
+  if (!challenge) return false
+  if (challenge.expiresAt <= new Date() || challenge.attempts >= OTP_MAX_ATTEMPTS) return false
+  const expected = Buffer.from(challenge.codeHash, 'hex')
   const actual = Buffer.from(hashOtp(phone, code), 'hex')
   const valid = expected.length === actual.length && expected.length > 0 && timingSafeEqual(expected, actual)
   if (!valid) {
-    mem.attempts += 1
+    await prisma.otpChallenge.updateMany({
+      where: { id: challenge.id, attempts: { lt: OTP_MAX_ATTEMPTS } },
+      data: { attempts: { increment: 1 } },
+    })
     return false
   }
-  inMemoryOtpChallenges.delete(phone)
-  return true
+  const removed = await prisma.otpChallenge.deleteMany({ where: { id: challenge.id, codeHash: challenge.codeHash } })
+  return removed.count === 1
 }
 
 export function createAuthRouter(): Router {
   const router = Router()
 
-  router.post('/otp', async (req, res, next) => {
+  // Sign-in codes cost money and unlock accounts: limit requests and guesses per caller.
+  const otpLimit = rateLimit({ name: 'otp', windowMs: 10 * 60_000, max: 10 })
+  const credentialLimit = rateLimit({ name: 'credential', windowMs: 10 * 60_000, max: 20 })
+
+  router.post('/otp', otpLimit, async (req, res, next) => {
     try {
       const parsed = z.object({ phone: phoneSchema }).safeParse(req.body)
       if (!parsed.success) {
@@ -123,33 +89,18 @@ export function createAuthRouter(): Router {
       const phone = parsed.data.phone
       const code = String(randomInt(100_000, 1_000_000))
       const now = new Date()
-      const existingMem = inMemoryOtpChallenges.get(phone)
-      if (existingMem && Date.now() - existingMem.lastSentAt.getTime() < OTP_RESEND_MS) {
+      const existing = await prisma.otpChallenge.findUnique({
+        where: { phone_purpose: { phone, purpose: 'login' } },
+      })
+      if (existing && Date.now() - existing.lastSentAt.getTime() < OTP_RESEND_MS) {
         res.status(429).json({ code: 'rate_limited', message: 'Wait a moment before requesting another code.' })
         return
       }
-      inMemoryOtpChallenges.set(phone, {
-        codeHash: hashOtp(phone, code),
-        expiresAt: new Date(now.getTime() + OTP_TTL_MS),
-        attempts: 0,
-        lastSentAt: now,
+      await prisma.otpChallenge.upsert({
+        where: { phone_purpose: { phone, purpose: 'login' } },
+        create: { phone, purpose: 'login', codeHash: hashOtp(phone, code), expiresAt: new Date(now.getTime() + OTP_TTL_MS), lastSentAt: now },
+        update: { codeHash: hashOtp(phone, code), attempts: 0, expiresAt: new Date(now.getTime() + OTP_TTL_MS), lastSentAt: now },
       })
-      try {
-        const existing = await prisma.otpChallenge.findUnique({
-          where: { phone_purpose: { phone, purpose: 'login' } },
-        })
-        if (existing && Date.now() - existing.lastSentAt.getTime() < OTP_RESEND_MS) {
-          res.status(429).json({ code: 'rate_limited', message: 'Wait a moment before requesting another code.' })
-          return
-        }
-        await prisma.otpChallenge.upsert({
-          where: { phone_purpose: { phone, purpose: 'login' } },
-          create: { phone, purpose: 'login', codeHash: hashOtp(phone, code), expiresAt: new Date(now.getTime() + OTP_TTL_MS), lastSentAt: now },
-          update: { codeHash: hashOtp(phone, code), attempts: 0, expiresAt: new Date(now.getTime() + OTP_TTL_MS), lastSentAt: now },
-        })
-      } catch (dbErr) {
-        // Database offline fallback
-      }
 
       // Send OTP via WhatsApp Gateway and SMS provider in parallel to minimize latency
       const [waResult, smsSent] = await Promise.all([
@@ -158,14 +109,14 @@ export function createAuthRouter(): Router {
       ])
 
       if (!waResult.ok && !smsSent.ok) {
-        inMemoryOtpChallenges.delete(phone)
         await prisma.otpChallenge.deleteMany({ where: { phone, purpose: 'login', codeHash: hashOtp(phone, code) } }).catch(() => {})
         console.error('[auth] OTP delivery failed via both WhatsApp and SMS:', { wa: waResult.error, sms: smsSent.error })
         res.status(503).json({ code: 'otp_delivery_failed', message: 'We could not deliver a sign-in code. Please try again later.' })
         return
       }
 
-      console.log(`[auth:otp] Generated OTP for ${phone}: ${code} (WhatsApp: ${waResult.ok ? (waResult.queued ? 'queued' : 'sent') : 'failed'}, SMS [${smsSent.provider}]: ${smsSent.ok ? 'sent' : `failed: ${smsSent.error}`})`)
+      // The code itself is never logged. Only the delivery outcome is.
+      console.log(`[auth:otp] Code sent to ${phone.slice(0, 4)}***${phone.slice(-2)} (WhatsApp: ${waResult.ok ? (waResult.queued ? 'queued' : 'sent') : 'failed'}, SMS [${smsSent.provider}]: ${smsSent.ok ? 'sent' : 'failed'})`)
 
       res.json({
         expiresInSeconds: OTP_TTL_MS / 1000,
@@ -178,7 +129,7 @@ export function createAuthRouter(): Router {
     }
   })
 
-  router.post('/signin', async (req, res, next) => {
+  router.post('/signin', credentialLimit, async (req, res, next) => {
     try {
       const parsed = z.object({ phone: phoneSchema, code: otpSchema }).safeParse(req.body)
       if (!parsed.success) {
@@ -190,22 +141,10 @@ export function createAuthRouter(): Router {
         return
       }
       let account: { id: string; role: 'CUSTOMER' | 'ADMIN' } | null = null
-      let dbOnline = true
-      try {
-        const dbUser = await prisma.user.findUnique({ where: { phoneNumber: parsed.data.phone } })
-        if (dbUser) {
-          account = { id: dbUser.id, role: dbUser.role === 'ADMIN' ? 'ADMIN' : 'CUSTOMER' }
-          await prisma.user.update({ where: { id: dbUser.id }, data: { lastLoginAt: new Date() } }).catch(() => {})
-        }
-      } catch {
-        dbOnline = false
-      }
-      if (!dbOnline) {
-        const fallback = findFallbackUserByPhone(parsed.data.phone)
-        if (fallback) {
-          account = { id: fallback.id, role: fallback.role }
-          updateFallbackUser(fallback.id, { lastLoginAt: new Date().toISOString() })
-        }
+      const dbUser = await prisma.user.findUnique({ where: { phoneNumber: parsed.data.phone } })
+      if (dbUser?.isActive) {
+        account = { id: dbUser.id, role: dbUser.role === 'ADMIN' ? 'ADMIN' : 'CUSTOMER' }
+        await prisma.user.update({ where: { id: dbUser.id }, data: { lastLoginAt: new Date() } }).catch(() => {})
       }
       if (!account) {
         res.status(404).json({
@@ -226,7 +165,7 @@ export function createAuthRouter(): Router {
     }
   })
 
-  router.post('/signup', async (req, res, next) => {
+  router.post('/signup', credentialLimit, async (req, res, next) => {
     try {
       const parsed = z.object({
         name: z.string().trim().min(2).max(120),
@@ -242,43 +181,23 @@ export function createAuthRouter(): Router {
         res.status(401).json({ code: 'otp_invalid', message: 'That code is incorrect or has expired.' })
         return
       }
-      let userId = `u-${Date.now().toString(36)}`
-      let userRole: 'CUSTOMER' | 'ADMIN' = 'CUSTOMER'
-      let dbOnline = true
-      try {
-        if (await prisma.user.findUnique({ where: { phoneNumber: parsed.data.phone }, select: { id: true } })) {
-          res.status(409).json({ code: 'account_exists', message: 'An account already uses this number. Sign in instead.' })
-          return
-        }
-        const { firstName, lastName } = normaliseName(parsed.data.name)
-        const user = await prisma.user.create({
-          data: {
-            phoneNumber: parsed.data.phone,
-            email: parsed.data.email || null,
-            role: 'CUSTOMER',
-            customerProfile: {
-              create: { firstName, lastName, phoneNumber: parsed.data.phone },
-            },
+      if (await prisma.user.findUnique({ where: { phoneNumber: parsed.data.phone }, select: { id: true } })) {
+        res.status(409).json({ code: 'account_exists', message: 'An account already uses this number. Sign in instead.' })
+        return
+      }
+      const { firstName, lastName } = normaliseName(parsed.data.name)
+      const created = await prisma.user.create({
+        data: {
+          phoneNumber: parsed.data.phone,
+          email: parsed.data.email || null,
+          role: 'CUSTOMER',
+          customerProfile: {
+            create: { firstName, lastName, phoneNumber: parsed.data.phone },
           },
-        })
-        userId = user.id
-        userRole = user.role
-      } catch {
-        dbOnline = false
-      }
-      if (!dbOnline) {
-        if (findFallbackUserByPhone(parsed.data.phone)) {
-          res.status(409).json({ code: 'account_exists', message: 'An account already uses this number. Sign in instead.' })
-          return
-        }
-        createFallbackUser({
-          id: userId,
-          name: parsed.data.name,
-          phone: parsed.data.phone,
-          email: parsed.data.email || undefined,
-          role: userRole,
-        })
-      }
+        },
+      })
+      const userId = created.id
+      const userRole: 'CUSTOMER' | 'ADMIN' = created.role
       setSessionCookie(res, { userId, role: userRole })
       const response = await publicUser(userId)
 
@@ -331,25 +250,17 @@ export function createAuthRouter(): Router {
       }
       const { firstName, lastName } = normaliseName(parsed.data.name)
       const current = req.sessionUser!
-      try {
-        await prisma.$transaction(async (transaction) => {
-          await transaction.user.update({ where: { id: current.userId }, data: { email: parsed.data.email || null } })
-          if (current.role === 'CUSTOMER') {
-            await transaction.customerProfile.update({
-              where: { userId: current.userId },
-              data: { firstName, lastName, preferredLanguage: parsed.data.language },
-            })
-          } else {
-            await transaction.admin.update({ where: { userId: current.userId }, data: { firstName, lastName } })
-          }
-        })
-      } catch {
-        updateFallbackUser(current.userId, {
-          name: parsed.data.name,
-          email: parsed.data.email ?? '',
-          language: parsed.data.language,
-        })
-      }
+      await prisma.$transaction(async (transaction) => {
+        await transaction.user.update({ where: { id: current.userId }, data: { email: parsed.data.email || null } })
+        if (current.role === 'CUSTOMER') {
+          await transaction.customerProfile.update({
+            where: { userId: current.userId },
+            data: { firstName, lastName, preferredLanguage: parsed.data.language },
+          })
+        } else {
+          await transaction.admin.update({ where: { userId: current.userId }, data: { firstName, lastName } })
+        }
+      })
       const user = await publicUser(req.sessionUser!.userId)
       if (!user) {
         res.status(401).json({ code: 'unauthenticated', message: 'Sign in to continue.' })

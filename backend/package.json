@@ -8,7 +8,7 @@
     "build": "tsc",
     "start": "node --use-system-ca dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test": "tsx --import ./src/testSetup.ts --test \"src/**/*.test.ts\"",
     "sync:alerts": "node scripts/sync-alert-templates.mjs",
     "worker": "tsx src/worker.ts",
     "whatsapp:build": "node scripts/whatsapp/build.mjs",
