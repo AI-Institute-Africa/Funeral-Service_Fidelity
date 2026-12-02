@@ -1,4 +1,4 @@
-import type { AlertStore, RowSender, SendResult } from './types'
+import type { AlertStore, OutboxRow, RowSender, SendResult } from './types'
 
 /** Attempts per message across the queue's retries (the first try plus the retries configured in queues.ts). */
 export const MAX_ATTEMPTS = { sms: 3, whatsapp: 2 } as const
@@ -8,6 +8,11 @@ export type OutboxOutcome = 'sent' | 'skipped' | 'blocked' | 'failed' | 'retry'
 export interface OutboxDeps {
   store: AlertStore
   send: RowSender
+  /**
+   * Runs the consent check again for advert-class rows just before they go out: a STOP, a withdrawal or a closed sending
+   * window since the message was queued must stop it. Returns a reason when the message must not be sent.
+   */
+  recheckMarketing?: (row: OutboxRow) => Promise<string | undefined>
 }
 
 /**
@@ -23,6 +28,15 @@ export async function processOutboxJob(deps: OutboxDeps, outboxId: string): Prom
   if (await deps.store.isOptedOut(row.channel, row.recipient)) {
     await deps.store.update(row.id, { status: 'blocked', blockedReason: 'recipient opted out' })
     return 'blocked'
+  }
+
+  if (row.marketingPurpose) {
+    // Fail closed: an advert with no way to re-check it is not sent.
+    const reason = deps.recheckMarketing ? await deps.recheckMarketing(row) : 'consent register unavailable'
+    if (reason) {
+      await deps.store.update(row.id, { status: 'blocked', blockedReason: reason })
+      return 'blocked'
+    }
   }
 
   const attempts = row.attempts + 1

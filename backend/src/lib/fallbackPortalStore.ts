@@ -28,7 +28,7 @@ function writeJson<T>(filePath: string, data: T): void {
 export interface StoredRequest {
   id: string
   reference: string
-  kind: 'bereavement' | 'claim' | 'general'
+  kind: 'bereavement' | 'claim' | 'exhumation' | 'general'
   contactPreference: 'call' | 'whatsapp' | 'sms' | 'email'
   bestTimeToCall?: string
   message: string
@@ -36,6 +36,11 @@ export interface StoredRequest {
   deceasedName?: string
   dateOfDeath?: string
   serviceLocation?: string
+  exhumationDetails?: {
+    deceasedName?: string
+    currentLocation?: string
+    destinationAddress?: string
+  }
   urgent: boolean
   actions: ('assign' | 'accepted' | 'declined' | 'completed')[]
   customer: {
@@ -79,6 +84,7 @@ export interface StoredOrder {
     lineTotal: number
     personalisation?: string
     provider: string
+    image?: string
   }[]
   subtotal: number
   deliveryFee: number
@@ -96,9 +102,12 @@ export interface StoredOrder {
     status: string
     reference: string
     amount: number
+    ecocashNumber?: string
     paidAt?: string
+    failureReason?: string
   }
   events: { at: string; label: string }[]
+  inMemoryOf?: string
   scoped: boolean
   shared: boolean
   actions: string[]

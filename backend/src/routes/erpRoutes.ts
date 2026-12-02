@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { postOrderToFidelityErp } from '../services/fidelityErpService'
 import { prisma } from '../lib/prisma'
+import { requireAdminSession, requireSession } from '../middleware/session'
 
 export function createErpRouter(): Router {
   const router = Router()
@@ -9,7 +10,7 @@ export function createErpRouter(): Router {
    * POST /api/erp/orders/sync
    * Posts completed purchase orders into the Fidelity Life Assurance ERP system.
    */
-  router.post('/orders/sync', async (req, res) => {
+  router.post('/orders/sync', requireSession, async (req, res) => {
     try {
       const { orderId, orderReference, customerName, customerPhone, amount, currency, items, paymentReference, paymentMethod } = req.body
 
@@ -40,7 +41,7 @@ export function createErpRouter(): Router {
    * GET /api/erp/orders
    * Retrieves ERP synchronization ledger history from audit trail.
    */
-  router.get('/orders', async (_req, res) => {
+  router.get('/orders', requireAdminSession, async (_req, res) => {
     try {
       const entries = await prisma.operationAuditEntry.findMany({
         where: { action: 'ORDER_POSTED_TO_ERP' },

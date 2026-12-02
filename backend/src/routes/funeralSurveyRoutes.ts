@@ -1,5 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { branchScope, branchWhere, inScope, requirePermission } from '../access/guards'
+import { caseIdSchema } from '../cases/validation'
 import { getFuneralSurveyGroup, surveyIdFromToken } from '../cases/funeralSurvey'
 import { prisma } from '../lib/prisma'
 
@@ -73,25 +75,30 @@ export function createFuneralSurveyRouter() {
     }
   })
 
-  router.get('/admin/funeral-cases/:caseId/survey', async (req, res, next) => {
+  router.get('/admin/funeral-cases/:caseId/survey', requirePermission('cases', 'view'), async (req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    if (!req.sessionUser) {
-      res.status(401).json({ code: 'unauthenticated', message: 'Sign in to continue.' })
-      return
-    }
-    if (req.sessionUser.role !== 'ADMIN') {
-      res.status(403).json({ code: 'forbidden', message: 'Administrator access is required.' })
-      return
-    }
     try {
       const { caseId } = req.params
       if (typeof caseId !== 'string') {
         res.status(400).json({ code: 'invalid_case', message: 'A valid case ID is required.' })
         return
       }
+      const scope = branchScope(req, 'cases', 'view')
+      if (!scope.all) {
+        const operationsCase = await prisma.operationCase.findUnique({ where: { id: caseId }, select: { branchId: true } })
+        const parsedId = caseIdSchema.safeParse(caseId)
+        const sourceCase = !operationsCase && parsedId.success
+          ? await prisma.funeralCase.findUnique({ where: { id: parsedId.data }, select: { branchId: true } })
+          : null
+        const branchId = (operationsCase ?? sourceCase)?.branchId
+        if (!inScope(scope, branchId)) {
+          res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+          return
+        }
+      }
       const [survey, groupJid] = await Promise.all([
         prisma.funeralSurvey.findUnique({
-          where: { caseId },
+          where: { caseId, funeralCase: branchWhere(scope) },
           select: {
             scheduledAt: true, nextAttemptAt: true, sentAt: true, expiresAt: true, lastError: true,
             responses: {

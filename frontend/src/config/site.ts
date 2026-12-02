@@ -1,4 +1,6 @@
 import type { IconName } from '@/components/ui/Icon'
+import type { Access, AccessAction, AccessModule } from '@/features/auth/access'
+import { can } from '@/features/auth/access'
 import { anchor, paths } from './routes'
 
 export type NavLink = {
@@ -80,34 +82,55 @@ export const accountNav: AccountNavItem[] = [
   { label: 'Estate', to: paths.accountEstate, icon: 'file' },
   { label: 'Aftercare', to: paths.accountAftercare, icon: 'heart' },
   { label: 'Alerts', to: paths.accountAlerts, icon: 'chat' },
+  { label: 'Privacy', to: paths.accountPrivacy, icon: 'shield' },
   { label: 'Orders', to: paths.accountOrders, icon: 'bag' },
   { label: 'Profile', to: paths.accountProfile, icon: 'user' },
 ]
 
-/** The portal's navigation: what each kind of staff member gets. */
-export function portalNav(role: 'admin' | 'provider', currentSection?: OperationsSection): Array<AccountNavItem | AccountNavGroup> {
+/** Which permission shows each operations section. The server enforces the same rules on every request. */
+const sectionPermission: Record<OperationsSection, [AccessModule, ...AccessAction[]]> = {
+  dashboard: ['cases', 'view', 'limited', 'dashboard'],
+  cases: ['cases', 'view', 'limited'],
+  policies: ['contacts', 'view', 'edit'],
+  exhumations: ['cases', 'view'],
+  tokens: ['finance', 'view'],
+  catalogue: ['stock', 'view', 'edit', 'limited'],
+  wallet: ['finance', 'view'],
+  finance: ['finance', 'view'],
+  reports: ['cases', 'view', 'dashboard'],
+  audit: ['admin', 'view'],
+}
+
+/**
+ * The portal's navigation: what each kind of staff member gets. When `access` is given, links the person's
+ * roles do not allow are left out (a stores clerk never sees Customers or Messaging).
+ */
+export function portalNav(role: 'admin' | 'provider', currentSection?: OperationsSection, access?: Access): Array<AccountNavItem | AccountNavGroup> {
+  const allow = (module: AccessModule, ...actions: AccessAction[]) => !access || can(access, module, ...actions)
   const common: AccountNavItem[] = [
     { label: 'Overview', to: paths.provider, icon: 'home', end: true },
-    { label: role === 'admin' ? 'Requests' : 'Assignments', to: paths.portalRequests, icon: 'chat' },
-    { label: 'Orders', to: paths.portalOrders, icon: 'bag' },
+    ...(role === 'provider' || allow('cases', 'view', 'limited') ? [{ label: role === 'admin' ? 'Requests' : 'Assignments', to: paths.portalRequests, icon: 'chat' } as AccountNavItem] : []),
+    ...(role === 'provider' || allow('finance', 'view') ? [{ label: 'Orders', to: paths.portalOrders, icon: 'bag' } as AccountNavItem] : []),
   ]
   if (role === 'provider') return common
+  const sections = (Object.keys(operationsSections) as OperationsSection[]).filter((section) => allow(...sectionPermission[section]))
+  const maybe = (show: boolean, item: AccountNavItem): AccountNavItem[] => (show ? [item] : [])
   return [
     ...common,
-    {
+    ...(sections.length === 0 ? [] : [{
       label: 'Funeral operations',
       icon: 'archive',
-      items: (Object.keys(operationsSections) as OperationsSection[]).map((section) => ({
-        ...operationsSections[section],
-        to: operationsPath(section),
-      })),
+      items: sections.map((section) => ({ ...operationsSections[section], to: operationsPath(section) })),
       currentTo: currentSection && operationsPath(currentSection),
-    },
-    { label: 'Funeral coordinator', to: paths.portalFuneralCases, icon: 'shield' },
-    { label: 'Chema Admin Portal', to: 'http://localhost:3001', icon: 'shield' },
-    { label: 'Policy import', to: paths.portalPolicyImport, icon: 'download' },
-    { label: 'Activity', to: paths.portalActivity, icon: 'clock' },
-    { label: 'Messaging', to: paths.portalMessaging, icon: 'chat' },
+    } as AccountNavGroup]),
+    ...maybe(allow('cases', 'view'), { label: 'Funeral coordinator', to: paths.portalFuneralCases, icon: 'shield' }),
+    ...maybe(allow('cases', 'view', 'edit'), { label: 'Chema Admin Portal', to: 'http://localhost:3001', icon: 'shield' }),
+    ...maybe(allow('contacts', 'edit'), { label: 'Policy import', to: paths.portalPolicyImport, icon: 'download' }),
+    ...maybe(allow('cases', 'view', 'limited'), { label: 'Activity', to: paths.portalActivity, icon: 'clock' }),
+    ...maybe(allow('admin', 'edit'), { label: 'Messaging', to: paths.portalMessaging, icon: 'chat' }),
+    ...maybe(allow('consent', 'view', 'dashboard'), { label: 'Consent register', to: paths.portalConsent, icon: 'shield' }),
+    ...maybe(allow('admin', 'view'), { label: 'Users and roles', to: paths.portalUsers, icon: 'users' }),
+    ...maybe(allow('admin', 'view'), { label: 'Audit log', to: paths.portalAudit, icon: 'clock' }),
   ]
 }
 

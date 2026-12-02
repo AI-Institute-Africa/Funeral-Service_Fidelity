@@ -1,17 +1,18 @@
 import { useMatch, useSearchParams } from 'react-router-dom'
 import { paths } from '@/config/routes'
 import { portalNav, readOperationsSection } from '@/config/site'
-import { useAuth } from '@/features/auth'
+import { useAccess, useAuth } from '@/features/auth'
 import { AppShell } from './AppShell'
 
 const roleCopy = {
-  admin: { subtitle: 'Administrator', hint: 'You can see every family, request, order and provider. Every change you make is logged.' },
+  admin: { subtitle: 'Administrator', hint: 'You see only what your role allows. Phone numbers are hidden until you reveal one with a reason, and every reveal and change is logged.' },
   provider: { subtitle: 'Provider portal', hint: 'You see only the requests and orders that involve your business.' },
 } as const
 
 /** Shell for the staff portal: the navigation depends on whether the person is an administrator or a provider. */
 export function PortalLayout() {
   const { user } = useAuth()
+  const { access } = useAccess()
   const operationsRoute = useMatch(paths.portalOperations)
   const [search] = useSearchParams()
   const role = user?.role === 'provider' ? 'provider' : 'admin'
@@ -23,7 +24,7 @@ export function PortalLayout() {
       brandTo={paths.provider}
       subtitle={copy.subtitle}
       navLabel="Staff portal"
-      nav={portalNav(role, currentSection)}
+      nav={portalNav(role, currentSection, access)}
       aside={
         <div className="account-help">
           <p className="account-help__title">{copy.subtitle}</p>

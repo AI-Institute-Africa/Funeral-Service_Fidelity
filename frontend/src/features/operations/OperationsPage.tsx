@@ -1,3 +1,4 @@
+import { RevealPhone } from '@/features/admin/RevealPhone'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BarChart, DonutChart, LineChart } from '@/components/ui/DashboardCharts'
 import { StatusChip } from '@/components/ui/StatusChip'
@@ -1050,7 +1051,7 @@ function CaseWorkspace({
           <div>
             <p className="eyebrow">{item.type === 'cash-walk-in' ? 'Cash funeral / walk-in' : 'Policy-covered funeral'}{item.demo ? ' · sample' : ''}</p>
             <h2>{item.reference}</h2>
-            <p className="muted">{item.deceasedName} · Contact: {item.customerName} · {item.phone}</p>
+            <p className="muted">{item.deceasedName} · Contact: {item.customerName} · <RevealPhone entity="operationCase" id={item.id} masked={item.phone} /></p>
           </div>
           <div className="operations__case-quick">
             <label className="field"><span className="field__label">Case status</span><select className="select" value={item.status} onChange={(event) => {
@@ -1825,9 +1826,23 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
                 onUpdateStepsAndLog={(nextSteps, nextLogbook, auditSummary, afterSave) =>
                   changeCase(item.id, 'Updated stage logbook', auditSummary, (current) => ({
                     ...current,
-                    stages: current.stages.map((entry) =>
-                      entry.id === stage.id ? { ...entry, steps: nextSteps, logbook: nextLogbook } : entry,
-                    ),
+                    stages: current.stages.map((entry) => {
+                      if (entry.id !== stage.id) return entry
+                      const allDone = nextSteps.length > 0 && nextSteps.every((s) => s.done)
+                      const anyDone = nextSteps.some((s) => s.done)
+                      const nextStatus = allDone
+                        ? 'completed'
+                        : anyDone && (entry.status === 'not-started' || entry.status === 'completed')
+                          ? 'in-progress'
+                          : entry.status
+                      return {
+                        ...entry,
+                        steps: nextSteps,
+                        logbook: nextLogbook,
+                        status: nextStatus,
+                        actualAt: allDone ? entry.actualAt || nowIso() : nextStatus === 'completed' ? entry.actualAt : undefined,
+                      }
+                    }),
                   }), afterSave)
                 }
               />

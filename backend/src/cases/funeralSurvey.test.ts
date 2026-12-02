@@ -8,6 +8,8 @@ const database = {
   $transaction: async (_work: unknown) => {},
   funeralSurvey: { findUnique: async (_input: unknown) => {} },
   funeralSurveyResponse: { createMany: async (_input: unknown) => {} },
+  operationCase: { findUnique: async () => ({ branchId: 'case-branch' }) },
+  whatsAppCaseGroup: { findUnique: async () => null },
 }
 globalThis.__fidelityPrisma = database as unknown as PrismaClient
 const service = import('./funeralSurvey')
@@ -125,7 +127,14 @@ test('the public form saves to the case resolved by its token and rejects expire
     return { count: 1 }
   })
 
-  const app = express().use(express.json(), createFuneralSurveyRouter())
+  const app = express().use(express.json(), (req, _res, next) => {
+    const staffRole = req.get('x-test-staff-role')
+    if (staffRole) req.sessionUser = {
+      userId: 'test-staff', role: 'ADMIN', phoneNumber: null, sid: 'test-session', mfa: true,
+      assignments: [{ role: staffRole, branchId: req.get('x-test-branch') ?? null }],
+    }
+    next()
+  }, createFuneralSurveyRouter())
   const server = app.listen(0, '127.0.0.1')
   t.after(() => { server.close() })
   await new Promise<void>((resolve) => { server.once('listening', resolve) })
@@ -149,5 +158,9 @@ test('the public form saves to the case resolved by its token and rejects expire
   assert.equal((await post('access', { token })).status, 410)
   assert.equal((await post('responses', form)).status, 410)
   assert.equal(writes.length, 1)
-  assert.equal((await fetch(`${base}/admin/funeral-cases/${caseId}/survey`)).status, 401)
+  const results = `${base}/admin/funeral-cases/${caseId}/survey`
+  assert.equal((await fetch(results)).status, 401)
+  assert.equal((await fetch(results, { headers: { 'x-test-staff-role': 'STREAMING_OPERATOR' } })).status, 403)
+  assert.equal((await fetch(results, { headers: { 'x-test-staff-role': 'BRANCH_MANAGER', 'x-test-branch': 'other-branch' } })).status, 404)
+  assert.equal((await fetch(results, { headers: { 'x-test-staff-role': 'BRANCH_MANAGER', 'x-test-branch': 'case-branch' } })).status, 200)
 })

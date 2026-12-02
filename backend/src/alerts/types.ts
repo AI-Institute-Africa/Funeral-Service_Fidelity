@@ -1,3 +1,4 @@
+import type { Purpose } from '../consent/types'
 import type { AlertChannel, AlertEvent, AlertLanguage, AlertPayload } from './shared/types'
 
 export type { AlertChannel, AlertEvent, AlertLanguage, AlertPayload }
@@ -21,6 +22,10 @@ export interface OutboxRow {
   error?: string
   /** Why the message was blocked rather than queued. */
   blockedReason?: string
+  /** Set for advert-class messages: they are checked against the consent register again at the moment of sending. */
+  marketingPurpose?: Purpose
+  consentRecordId?: string
+  campaignId?: string
   dedupeKey: string
   /** Not sent before this time (quiet hours, scheduled reminders, retry back-off). */
   scheduledFor: Date
@@ -45,6 +50,11 @@ export interface DeliverInput {
   userId?: string
   /** Defaults to now. */
   sendAt?: Date
+  /**
+   * Marks the message as an advert, deal, partner offer or research invitation. Such a message is sent only if it passes the
+   * nine-step consent check (CR-06); the opt-in preferences above do not apply to it.
+   */
+  marketing?: { purpose: Purpose; campaignId?: string }
 }
 
 /** The persistence the alert pipeline needs. Implemented in memory for tests; Prisma in production. */

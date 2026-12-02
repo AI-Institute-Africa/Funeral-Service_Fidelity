@@ -3,7 +3,7 @@ import {
   approveLivestream, endLivestream, getCoordinatorLivestream, prepareLivestreamFeed, type CoordinatorLivestream,
 } from './cases-api'
 
-export function CoordinatorLivestreamPanel({ caseId }: { caseId: string }) {
+export function CoordinatorLivestreamPanel({ caseId, canEdit }: { caseId: string; canEdit: boolean }) {
   const [status, setStatus] = useState<CoordinatorLivestream>()
   const [feed, setFeed] = useState<{ server: string; streamKey: string }>()
   const [busy, setBusy] = useState(false)
@@ -59,14 +59,14 @@ export function CoordinatorLivestreamPanel({ caseId }: { caseId: string }) {
           {!status.relayConfigured && <p>The private streaming relay is awaiting setup.</p>}
           {!status.publishingConfigured && <p>Publishing requires the Facebook and YouTube account connections and a configured WhatsApp bridge.</p>}
           {!status.groupReady && <p>Activate the funeral WhatsApp group before going live.</p>}
-          {status.relayConfigured && (
+          {canEdit && status.relayConfigured && (
             <div className="cluster">
               <button className="btn btn--outline" type="button" disabled={busy} onClick={() => void run(async () => setFeed(await prepareLivestreamFeed(caseId)))}>
                 {status.feedPrepared ? 'Show encoder settings' : 'Prepare private encoder feed'}
               </button>
             </div>
           )}
-          {feed && (
+          {canEdit && feed && (
             <>
               <label className="field"><span className="field__label">RTMPS server</span><input className="input" readOnly value={feed.server} /></label>
               <details>
@@ -75,7 +75,7 @@ export function CoordinatorLivestreamPanel({ caseId }: { caseId: string }) {
               </details>
             </>
           )}
-          {status.feedPrepared && (
+          {canEdit && status.feedPrepared && (
             <form className="cases__invite" onSubmit={approve}>
               <p>Start the private feed from OBS or your encoder. Use the preview and audio monitor to check the feed before approving the public broadcast.</p>
               <label className="cases__consent"><input type="checkbox" name="audioChecked" required /><span>I checked that the audio is clear.</span></label>
@@ -93,7 +93,7 @@ export function CoordinatorLivestreamPanel({ caseId }: { caseId: string }) {
         <p role="status">{status.noticeSentAt ? 'Both broadcasts are live. The watch links were sent to the funeral WhatsApp group.' : 'Both broadcasts are live. The WhatsApp announcement is pending.'}</p>
       )}
       {status?.noticeError && <p className="cases__error" role="alert">{status.noticeError}</p>}
-      {status?.approvedAt && !status.endedAt && (
+      {canEdit && status?.approvedAt && !status.endedAt && (
         <div className="cluster">
           <button className="btn btn--outline" type="button" disabled={busy} onClick={() => void run(() => endLivestream(caseId))}>End broadcast</button>
         </div>

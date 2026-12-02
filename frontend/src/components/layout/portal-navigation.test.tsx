@@ -4,14 +4,17 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { paths } from '@/config/routes'
 import { demoPersonas } from '@/features/auth'
-import { meQueryKey } from '@/features/auth/queries'
+import { DEMO_ADMIN_ACCESS } from '@/features/auth/access'
+import { meQueryKey, PRIVATE_QUERY_ROOT } from '@/features/auth/queries'
 import OperationsPage from '@/features/operations/OperationsPage'
 import { AccountLayout } from './AccountLayout'
 import { PortalLayout } from './PortalLayout'
 
 function renderOperations(search: string) {
   const queryClient = new QueryClient()
-  queryClient.setQueryData(meQueryKey, demoPersonas.find(({ user }) => user.role === 'admin')?.user)
+  const admin = demoPersonas.find(({ user }) => user.role === 'admin')!.user
+  queryClient.setQueryData(meQueryKey, admin)
+  queryClient.setQueryData([PRIVATE_QUERY_ROOT, 'access', admin.id], DEMO_ADMIN_ACCESS)
 
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>

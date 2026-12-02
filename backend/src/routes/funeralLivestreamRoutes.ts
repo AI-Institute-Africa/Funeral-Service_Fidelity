@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
+import { branchScope, branchWhere, requirePermission } from '../access/guards'
 import { canPublishFuneralLivestream, livestreamCustomerStatus, LIVESTREAM_START_WINDOW_MS } from '../cases/funeralLivestream'
 import { getFuneralSurveyGroup as getActiveCaseWhatsAppGroup } from '../cases/funeralSurvey'
 import { createRelayInput, deleteRelayInput, getRelayInput, hasRelay, isRelayConnected } from '../cases/livestreamPlatforms'
@@ -37,7 +38,10 @@ async function assignedCase(tx: Prisma.TransactionClient, req: Request, lock: bo
   const { caseId, userId } = caseUser(req, 'ADMIN')
   if (lock) await tx.$queryRaw`SELECT id FROM funeral_cases WHERE id = ${caseId}::uuid AND assigned_staff_user_id = ${userId}::uuid FOR UPDATE`
   const item = await tx.funeralCase.findFirst({
-    where: { id: caseId, assignedStaffUserId: userId, assignedStaff: { isActive: true, role: 'ADMIN' } },
+    where: {
+      id: caseId, assignedStaffUserId: userId, assignedStaff: { isActive: true, role: 'ADMIN' },
+      ...branchWhere(branchScope(req, 'stream', lock ? 'edit' : 'view')),
+    },
     select: { id: true, reference: true, status: true, livestream: true },
   })
   if (!item?.livestream) throw new CoverageError(404, 'No livestream request is assigned to you for this case.')
@@ -69,7 +73,7 @@ export function createFuneralLivestreamRouter() {
     }
   })
 
-  router.get(staffPath, async (req, res, next) => {
+  router.get(staffPath, requirePermission('stream', 'view'), async (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     try {
       const { item } = await assignedCase(prisma, req, false)
@@ -86,7 +90,7 @@ export function createFuneralLivestreamRouter() {
     }
   })
 
-  router.post(`${staffPath}/prepare`, async (req, res, next) => {
+  router.post(`${staffPath}/prepare`, requirePermission('stream', 'edit'), async (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     try {
       const input = await prisma.$transaction(async (tx) => {
@@ -109,7 +113,7 @@ export function createFuneralLivestreamRouter() {
     }
   })
 
-  router.post(`${staffPath}/approve`, async (req, res, next) => {
+  router.post(`${staffPath}/approve`, requirePermission('stream', 'edit'), async (req, res, next) => {
     try {
       if (!coordinatorApproval.safeParse(req.body).success) throw new CoverageError(422, 'Check the audio and video before approving coverage.')
       const status = await prisma.$transaction(async (tx) => {
@@ -137,7 +141,7 @@ export function createFuneralLivestreamRouter() {
     }
   })
 
-  router.post(`${staffPath}/end`, async (req, res, next) => {
+  router.post(`${staffPath}/end`, requirePermission('stream', 'edit'), async (req, res, next) => {
     try {
       await prisma.$transaction(async (tx) => {
         const { item } = await assignedCase(tx, req, true)

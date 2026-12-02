@@ -5,7 +5,8 @@ import { mockResponse } from '@/lib/mock'
 import { cart } from '@/features/marketplace/cart'
 import { demoPersonas } from './demo'
 import { readSessionUser, writeSessionUser } from './session'
-import type { OtpReceipt, ProfileUpdate, SignInInput, SignUpInput, User } from './types'
+import type { MfaEnrolStart, MfaVerifyInput, OtpReceipt, ProfileUpdate, SignInInput, SignInResult, SignUpInput, User } from './types'
+import { isMfaChallenge } from './types'
 
 const MOCK_LATENCY_MS = 450
 
@@ -16,10 +17,25 @@ export async function requestOtp(phone: string): Promise<OtpReceipt> {
   return post<OtpReceipt>('/auth/otp', { phone }, { timeoutMs: 25_000 })
 }
 
-export async function signIn(input: SignInInput): Promise<User> {
-  const user = await post<User>('/auth/signin', input)
-  writeSessionUser(user)
-  return user
+export async function signIn(input: SignInInput): Promise<SignInResult> {
+  const result = await post<SignInResult>('/auth/signin', input)
+  if (!isMfaChallenge(result)) writeSessionUser(result)
+  return result
+}
+
+/** Second step for staff: an authenticator code or a recovery code. The session starts only when this succeeds. */
+export async function verifyMfa(input: MfaVerifyInput): Promise<{ user: User; recoveryCodesLeft?: number }> {
+  const result = await post<{ user: User; recoveryCodesLeft?: number }>('/auth/mfa/verify', input)
+  writeSessionUser(result.user)
+  return result
+}
+
+export const startMfaEnrolment = (challenge: string) => post<MfaEnrolStart>('/auth/mfa/enrol/start', { challenge })
+
+export async function confirmMfaEnrolment(input: { challenge: string; code: string }): Promise<{ user: User; recoveryCodes: string[] }> {
+  const result = await post<{ user: User; recoveryCodes: string[] }>('/auth/mfa/enrol/confirm', input)
+  writeSessionUser(result.user)
+  return result
 }
 
 export async function signUp(input: SignUpInput): Promise<User> {

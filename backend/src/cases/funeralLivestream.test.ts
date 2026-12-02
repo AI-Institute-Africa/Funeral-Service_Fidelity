@@ -30,12 +30,13 @@ test('only the case owner can request coverage and only the assigned coordinator
   const owner = '8bc0eb05-c938-4197-a823-48770d549d76'
   const assigned = '71249db6-9f12-4fe2-b27b-3e7687c960b5'
   const other = '81385f0d-f4cc-4eb1-96a1-57c933a3b4aa'
+  const branchId = 'e17c999b-6dd9-4b10-a110-f08da87da689'
   const item = { id: caseId, status: 'ASSIGNED', reference: 'FLA-TEST', livestream: null as Pick<FuneralLivestream, 'requestedAt' | 'approvedAt' | 'liveAt' | 'endedAt' | 'noticeSentAt'> | null }
   let created = 0
   const tx = {
     $queryRaw: async () => [],
-    funeralCase: { findFirst: async ({ where }: { where: { reporterUserId?: string; assignedStaffUserId?: string } }) =>
-      where.reporterUserId === owner || where.assignedStaffUserId === assigned ? item : null },
+    funeralCase: { findFirst: async ({ where }: { where: { reporterUserId?: string; assignedStaffUserId?: string; branchId?: { in: string[] } } }) =>
+      where.reporterUserId === owner || (where.assignedStaffUserId === assigned && (!where.branchId || where.branchId.in.includes(branchId))) ? item : null },
     funeralLivestream: { create: async () => {
       created += 1
       item.livestream = { requestedAt: timestamp, approvedAt: null, liveAt: null, endedAt: null, noticeSentAt: null }
@@ -45,15 +46,20 @@ test('only the case owner can request coverage and only the assigned coordinator
   t.mock.method(database, '$transaction', async (work: (client: typeof tx) => Promise<unknown>) => work(tx))
   const app = express().use(express.json(), (req, _res, next) => {
     const userId = req.get('x-test-user')
-    if (userId) req.sessionUser = { userId, role: req.get('x-test-role') === 'ADMIN' ? 'ADMIN' : 'CUSTOMER', phoneNumber: null }
+    const admin = req.get('x-test-role') === 'ADMIN'
+    const staffRole = req.get('x-test-staff-role') ?? 'STREAMING_OPERATOR'
+    if (userId) req.sessionUser = {
+      userId, role: admin ? 'ADMIN' : 'CUSTOMER', phoneNumber: null, sid: 'test-session', mfa: admin,
+      assignments: admin ? [{ role: staffRole, branchId: req.get('x-test-branch') ?? null }] : [],
+    }
     next()
   }, createFuneralLivestreamRouter())
   const server = app.listen(0, '127.0.0.1')
   t.after(() => { server.close() })
   await new Promise<void>((resolve) => { server.once('listening', resolve) })
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const post = (path: string, user: string, role: string, data: unknown) => fetch(`${base}${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-test-user': user, 'x-test-role': role }, body: JSON.stringify(data),
+  const post = (path: string, user: string, role: string, data: unknown, extraHeaders: Record<string, string> = {}) => fetch(`${base}${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-test-user': user, 'x-test-role': role, ...extraHeaders }, body: JSON.stringify(data),
   })
   const requestPath = `/me/funeral-cases/${caseId}/livestream`
   const approvePath = `/admin/funeral-cases/${caseId}/livestream/approve`
@@ -66,6 +72,8 @@ test('only the case owner can request coverage and only the assigned coordinator
   assert.equal(created, 1)
   assert.equal((await post(approvePath, owner, 'CUSTOMER', checks)).status, 403)
   assert.equal((await post(approvePath, other, 'ADMIN', checks)).status, 404)
+  assert.equal((await post(approvePath, assigned, 'ADMIN', checks, { 'x-test-staff-role': 'BRANCH_MANAGER' })).status, 403)
+  assert.equal((await post(approvePath, assigned, 'ADMIN', checks, { 'x-test-branch': 'some-other-branch' })).status, 404)
   assert.equal((await post(approvePath, assigned, 'ADMIN', { audioChecked: true })).status, 422)
 })
 

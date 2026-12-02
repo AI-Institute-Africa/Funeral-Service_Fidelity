@@ -3,13 +3,12 @@ import dotenv from 'dotenv'
 dotenv.config()
 
 const nodeEnv = process.env.NODE_ENV || 'development'
-const DEVELOPMENT_JWT_SECRET = 'development-secret-change-me'
-const jwtSecret = process.env.JWT_SECRET || DEVELOPMENT_JWT_SECRET
+const jwtSecret = process.env.JWT_SECRET || ''
 
-// Never boot production with a fallback/sample secret. Fail fast instead.
-if (nodeEnv === 'production' && (jwtSecret === DEVELOPMENT_JWT_SECRET || jwtSecret.length < 32)) {
+// No environment runs on a missing or sample secret: sessions and sign-in codes are signed with it.
+if (jwtSecret.length < 32 || jwtSecret === 'development-secret-change-me') {
   throw new Error(
-    'JWT_SECRET must be set to a strong value (32+ characters) when NODE_ENV=production.',
+    'JWT_SECRET must be set to a strong value (32+ characters) in every environment. Generate one with: node -e "console.log(require(\'node:crypto\').randomBytes(48).toString(\'base64url\'))"',
   )
 }
 
@@ -20,6 +19,10 @@ export const env = {
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/funeral_service_dev?schema=public',
   jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  /** Encrypts staff authenticator secrets. Only read when a staff member enrols or signs in with a code. */
+  mfaEncryptionKey: process.env.MFA_ENCRYPTION_KEY || '',
+  /** Staff are signed out after this many minutes without activity. */
+  staffIdleMinutes: Number(process.env.STAFF_IDLE_MINUTES || 15),
   frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:3000',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX || 5),
   queueSchema: process.env.PGBOSS_SCHEMA || 'pgboss',

@@ -7,14 +7,17 @@ import {
   normalisePhone,
   safeNextPath,
   useAuth,
+  isMfaChallenge,
   useDemoSignIn,
   useRequestOtp,
   useSignIn,
+  type MfaChallenge,
   type Role,
 } from '@/features/auth'
 import { ApiError, getErrorMessage } from '@/lib/api-error'
 import { env } from '@/lib/env'
 import { DemoPersonas } from './DemoPersonas'
+import { MfaStep } from './MfaStep'
 import { OtpVerify } from './OtpVerify'
 import './account.css'
 
@@ -35,6 +38,7 @@ export default function LoginPage() {
   const [emailError, setEmailError] = useState<string>()
   const [step, setStep] = useState<'phone' | 'code'>('phone')
   const [emailSuccess, setEmailSuccess] = useState(false)
+  const [mfa, setMfa] = useState<MfaChallenge | null>(null)
 
   const requestOtp = useRequestOtp()
   const signIn = useSignIn()
@@ -87,10 +91,23 @@ export default function LoginPage() {
 
   const handleCode = (code: string) => {
     if (!normalised) return
-    signIn.mutate({ phone: normalised, code }, { onSuccess: (signedIn) => navigate(destinationFor(signedIn.role)) })
+    signIn.mutate({ phone: normalised, code }, {
+      onSuccess: (result) => (isMfaChallenge(result) ? setMfa(result) : navigate(destinationFor(result.role))),
+    })
   }
 
   const noAccount = signIn.error instanceof ApiError && signIn.error.code === 'account_not_found'
+
+  if (mfa) {
+    return (
+      <MfaStep
+        challenge={mfa.challenge}
+        enrol={mfa.enrol}
+        onBack={() => { setMfa(null); signIn.reset(); setStep('phone') }}
+        onDone={(role) => navigate(destinationFor(role))}
+      />
+    )
+  }
 
   if ((authMethod === 'phone' || authMethod === 'sms') && step === 'code' && normalised) {
     return (

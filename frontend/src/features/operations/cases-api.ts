@@ -1,4 +1,5 @@
 import { get, post } from '@/lib/http'
+import type { CaseStage } from './data'
 
 export type CaseDocumentRecord = {
   id: string
@@ -54,6 +55,8 @@ export type FuneralCaseRecord = {
   coverageReviewStatus: string
   createdAt: string
   assignedStaff: { id: string; name: string; phoneNumber: string | null } | null
+  coordinator?: string
+  stages?: CaseStage[]
   documents?: CaseDocumentRecord[]
   trackingEvents?: TrackingEventRecord[]
   livestream?: LivestreamCoverage | null
