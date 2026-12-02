@@ -15,7 +15,6 @@ const service = import('./funeralSurvey')
 const caseId = 'b0ad2575-3c25-4d94-b062-78cc1d767115'
 const surveyId = '3b26d774-d9d3-498e-a15d-9fa7edf70168'
 const completedAt = new Date('2026-12-02T10:00:00Z')
-const scheduledAt = new Date('2026-12-04T10:00:00Z')
 const groupJid = '120363000000000001@g.us'
 const completedCase = { id: caseId, status: 'completed', demo: false, stages: [{ status: 'completed' }], checklist: [] }
 
@@ -44,7 +43,7 @@ test('scheduling and reopening retain one invitation per case', async () => {
   await syncFuneralSurveySchedule(tx, { ...completedCase, status: 'in-progress' }, completedAt)
   assert.deepEqual(changes, [
     {
-      where: { caseId }, create: { caseId, scheduledAt, nextAttemptAt: scheduledAt }, update: {},
+      where: { caseId }, create: { caseId, scheduledAt: completedAt, nextAttemptAt: completedAt }, update: {},
       select: { id: true, sentAt: true, nextAttemptAt: true },
     },
     {
@@ -63,8 +62,8 @@ test('the signed invitation identifies only its survey and detects edits', async
   assert.equal(surveyIdFromToken(''), null)
 })
 
-test('a failed group send retries, and only a confirmed send opens the 48-hour window', async (t) => {
-  const { deliverDueFuneralSurvey, FUNERAL_SURVEY_WINDOW_MS, surveyIdFromToken } = await service
+test('a failed group send retries, and only a confirmed send opens the seven-day window', async (t) => {
+  const { deliverDueFuneralSurvey, surveyIdFromToken } = await service
   const updates: unknown[] = []
   const activeGroup = { status: 'ACTIVE', groupJid, funeralCase: { whatsappConsentAt: completedAt } }
   let group: typeof activeGroup | null = activeGroup
@@ -81,9 +80,9 @@ test('a failed group send retries, and only a confirmed send opens the 48-hour w
   t.mock.method(database, '$transaction', async (work: (transaction: typeof tx) => Promise<unknown>) => work(tx))
 
   let deliveries = 0
-  const now = () => scheduledAt
   const send = async (jid: string, message: string) => {
     assert.equal(jid, groupJid)
+    assert.match(message, /open for 7 days/)
     const url = new URL(message.split('\n').at(-1)!)
     assert.equal(url.pathname, '/funeral-feedback')
     assert.equal(surveyIdFromToken(url.hash.slice(1)), surveyId)
@@ -93,19 +92,19 @@ test('a failed group send retries, and only a confirmed send opens the 48-hour w
   }
 
   group = null
-  assert.equal(await deliverDueFuneralSurvey(send, now), true)
+  assert.equal(await deliverDueFuneralSurvey(send, () => completedAt), true)
   assert.equal(deliveries, 0)
   group = activeGroup
-  assert.equal(await deliverDueFuneralSurvey(send, now), true)
+  assert.equal(await deliverDueFuneralSurvey(send, () => new Date('2026-12-02T10:05:00Z')), true)
   assert.deepEqual(updates[1], {
     where: { id: surveyId },
     data: {
-      nextAttemptAt: new Date('2026-12-04T10:05:00Z'),
+      nextAttemptAt: new Date('2026-12-02T10:10:00Z'),
       lastError: 'WhatsApp is unavailable or the message could not be confirmed. Retrying automatically.',
     },
   })
-  const sentAt = new Date('2026-12-04T10:05:00Z')
-  const expiresAt = new Date(sentAt.getTime() + FUNERAL_SURVEY_WINDOW_MS)
+  const sentAt = new Date('2026-12-02T10:10:00Z')
+  const expiresAt = new Date('2026-12-09T10:10:00Z')
   assert.equal(await deliverDueFuneralSurvey(send, () => sentAt), true)
   assert.deepEqual(updates[2], {
     where: { id: surveyId },

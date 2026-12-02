@@ -3,7 +3,7 @@ import type { OperationCase, Prisma } from '@prisma/client'
 import { env } from '../config/env'
 import { prisma } from '../lib/prisma'
 
-export const FUNERAL_SURVEY_WINDOW_MS = 48 * 60 * 60 * 1000
+const FUNERAL_SURVEY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 const RETRY_DELAY_MS = 5 * 60 * 1000
 const POLL_INTERVAL_MS = 30_000
 const UUID_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
@@ -34,17 +34,16 @@ export async function syncFuneralSurveySchedule(tx: Prisma.TransactionClient, it
     return
   }
 
-  const scheduledAt = new Date(now.getTime() + FUNERAL_SURVEY_WINDOW_MS)
   const survey = await tx.funeralSurvey.upsert({
     where: { caseId: item.id },
-    create: { caseId: item.id, scheduledAt, nextAttemptAt: scheduledAt },
+    create: { caseId: item.id, scheduledAt: now, nextAttemptAt: now },
     update: {},
     select: { id: true, sentAt: true, nextAttemptAt: true },
   })
   if (!survey.sentAt && !survey.nextAttemptAt) {
     await tx.funeralSurvey.update({
       where: { id: survey.id },
-      data: { scheduledAt, nextAttemptAt: scheduledAt, lastError: null },
+      data: { scheduledAt: now, nextAttemptAt: now, lastError: null },
     })
   }
 }
@@ -96,7 +95,7 @@ export async function deliverDueFuneralSurvey(
           throw new Error('The public frontend origin must use HTTPS.')
         }
         link.hash = funeralSurveyToken(survey.id)
-        const text = 'When you feel ready, we’d appreciate hearing how we supported your family and where we could improve. This short survey is optional, and your answers will be reviewed privately by Fidelity’s service quality team. The link is open for 48 hours.\n\n' + link.href
+        const text = 'When you feel ready, we’d appreciate hearing how we supported your family and where we could improve. This short survey is optional, and your answers will be reviewed privately by Fidelity’s service quality team. The link is open for 7 days.\n\n' + link.href
         const messageId = '3EB0' + survey.id.replaceAll('-', '').slice(0, 18).toUpperCase()
         if (await send(groupJid, text, messageId)) {
           const sentAt = now()

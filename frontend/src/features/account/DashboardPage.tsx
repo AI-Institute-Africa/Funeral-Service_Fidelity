@@ -9,7 +9,7 @@ import { useAuth } from '@/features/auth'
 import { OrdersSummaryCard } from '@/features/marketplace'
 import { MemorialsSummaryCard } from '@/features/memorials'
 import { greeting, statusDisplay } from './cover'
-import { NextActions, NoPolicyCard, ChemaWalletAccountCard } from './DashboardPanels'
+import { ChemaWalletAccountCard, NextActions, NoPolicyCard, ReferAndEarnCard } from './DashboardPanels'
 import { LinkedCelebration } from './LinkedCelebration'
 import { PolicyCard } from './PolicyCard'
 import { usePolicy, useRequests } from './queries'
@@ -189,6 +189,9 @@ export default function DashboardPage() {
         <div className="dashboard__side">
           <div className="reveal" style={{ '--i': 3 } as React.CSSProperties}>
             <ChemaWalletAccountCard phone={user?.phone} />
+          </div>
+          <div className="reveal" style={{ '--i': 4 } as React.CSSProperties}>
+            <ReferAndEarnCard />
           </div>
           <div className="reveal" style={{ '--i': 6 } as React.CSSProperties}>
             <NextActions hasPolicy={Boolean(policy)} />

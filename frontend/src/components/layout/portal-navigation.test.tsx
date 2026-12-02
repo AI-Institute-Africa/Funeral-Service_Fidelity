@@ -66,5 +66,9 @@ it('keeps the primary customer tabs visible and puts other destinations under Mo
   expect(tabs?.match(/class="account-tabbar__link"/g)).toHaveLength(4)
   expect(tabs).toMatch(/account-tabbar__toggle is-active" aria-expanded="false"/)
   expect(tabs).toMatch(/account-tabbar__more[^>]*hidden=""[\s\S]*href="\/account\/profile"/)
+  const sidebar = page.match(/<nav[^>]*class="account-side__navigation"[\s\S]*?<\/nav>/)?.[0]
+  const referralLink = /<a\b[^>]*href="https:\/\/staffaffiliate\.fidelitylife\.co\.zw\/"[^>]*target="_blank"[^>]*>[\s\S]*?Refer &amp; Earn[\s\S]*?<\/a>/
+  expect(sidebar).toMatch(referralLink)
+  expect(tabs).toMatch(referralLink)
   expect(page).toContain('aria-label="Sign out"')
 })
