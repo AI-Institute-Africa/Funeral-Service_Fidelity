@@ -81,6 +81,10 @@ To enable live invitations, apply the survey migration, rebuild and run the API 
 
 Apply the Prisma migrations, provision the first administrator using the guarded `backend` `npm run admin:provision` command and the required `ADMIN_PHONE`, `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, and `ALLOW_ADMIN_PROVISIONING=I_UNDERSTAND` environment values, and configure live SMS before enabling customer access. WhatsApp group creation also requires a connected bridge paired to a dedicated Fidelity-owned number and an enabled sending setting. The bridge uses Baileys, an unofficial WhatsApp Web client; obtain explicit compliance approval before production deployment. Real groups are created only after the reporter's consent is recorded.
 
+### Fidelity Life catalogue in WhatsApp group descriptions
+
+The WhatsApp bridge adds a link to [Fidelity Life’s Our Solutions page](https://fidelitylife.co.zw/our-solutions/) in active funeral coordination group descriptions. Group members can open the catalogue when they choose. The bridge preserves existing description text. Apply the catalogue description migration before restarting the API and WhatsApp bridge.
+
 ### Funeral livestream coverage (CR-02)
 
 Customers request coverage from a registered funeral case and confirm they have the family's permission for a public broadcast. The assigned coordinator opens the request from **Funeral coordinator**. A coordinator with streaming edit access for the case’s branch can prepare a private RTMPS feed and verify the video and audio in OBS or another encoder. **Approve and go live** starts Facebook and YouTube. The existing WhatsApp bridge posts both watch links to the consented case group after both platforms report that the broadcast is live.
