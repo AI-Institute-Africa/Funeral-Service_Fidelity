@@ -17,6 +17,7 @@ import { createErpRouter } from './routes/erpRoutes'
 import { createAccessRouter } from './routes/accessRoutes'
 import { createConsentRouter } from './consent/routes'
 import { requireAdminSession } from './middleware/session'
+import { createMarketplaceRouter } from './routes/marketplaceRoutes'
 
 /** Async because the alerts runtime connects to the job queue before its routes can be mounted. */
 export async function createApp() {
@@ -52,6 +53,7 @@ export async function createApp() {
   app.use('/api/admin', requireAdminSession, createAccessRouter())
   app.use('/api/admin', createOperationsRouter())
   app.use('/api', createMemorialRouter())
+  app.use('/api', createMarketplaceRouter())
   app.use('/api/assistant', createAssistantRouter())
   app.use('/api/whatsapp', createWhatsAppRouter())
   app.use('/api/erp', createErpRouter())

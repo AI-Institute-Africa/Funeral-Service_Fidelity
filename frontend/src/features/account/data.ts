@@ -33,7 +33,7 @@ export type Policy = {
   documents: PolicyDocument[]
 }
 
-export type RequestKind = 'bereavement' | 'claim' | 'general'
+export type RequestKind = 'bereavement' | 'claim' | 'exhumation' | 'general'
 
 export type RequestStatus = 'received' | 'assigned' | 'in_progress' | 'complete' | 'cancelled'
 
@@ -77,12 +77,21 @@ export type AssistanceRequest = {
   assignment?: RequestAssignment
   /** Timestamped log of every status transition — newest last. */
   statusHistory?: StatusHistoryEntry[]
+  /** Exhumation-specific details when kind === 'exhumation'. */
+  exhumationDetails?: {
+    deceasedName?: string
+    currentLocation?: string
+    destinationAddress?: string
+  }
 }
 
 export type NewRequest = {
   kind: RequestKind
   message: string
   contactPreference: ContactPreference
+  deceasedName?: string
+  currentLocation?: string
+  destinationAddress?: string
 }
 
 export type LinkPolicyInput = { policyNumber: string; idNumber: string }
@@ -90,6 +99,11 @@ export type LinkPolicyInput = { policyNumber: string; idNumber: string }
 export const REQUEST_KINDS: { value: RequestKind; label: string; hint: string }[] = [
   { value: 'bereavement', label: 'A loved one has passed away', hint: 'An adviser will call you first.' },
   { value: 'claim', label: 'Make a claim', hint: 'We’ll guide you through the documents.' },
+  {
+    value: 'exhumation',
+    label: 'Request an exhumation',
+    hint: 'Statutory permits, health clearance & re-interment.',
+  },
   { value: 'general', label: 'Something else', hint: 'Questions about cover, payments or services.' },
 ]
 
@@ -98,6 +112,13 @@ export const REQUEST_STEPS: { value: RequestStatus; label: string }[] = [
   { value: 'assigned', label: 'Adviser assigned' },
   { value: 'in_progress', label: 'In progress' },
   { value: 'complete', label: 'Complete' },
+]
+
+export const EXHUMATION_STEPS: { value: RequestStatus; label: string }[] = [
+  { value: 'received', label: 'Received' },
+  { value: 'assigned', label: 'Permits & compliance' },
+  { value: 'in_progress', label: 'Scheduled & sealing' },
+  { value: 'complete', label: 'Re-interred' },
 ]
 
 export const CONTACT_OPTIONS: { value: ContactPreference; label: string }[] = [
@@ -115,5 +136,6 @@ export const DEMO_POLICY_HINT = 'Demo mode: try policy FLA-318227 with ID number
 export const requestKindLabel: Record<RequestKind, string> = {
   bereavement: 'Bereavement support',
   claim: 'Claim',
+  exhumation: 'Exhumation & re-interment',
   general: 'General enquiry',
 }

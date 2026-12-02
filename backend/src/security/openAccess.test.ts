@@ -49,6 +49,8 @@ const PUBLIC = new Set([
   // Second step of staff sign-in: reached with a challenge token from the one-time-code step, not a session.
   'POST /api/auth/mfa/enrol/start', 'POST /api/auth/mfa/enrol/confirm', 'POST /api/auth/mfa/verify',
   'POST /api/mfa/enrol/start', 'POST /api/mfa/enrol/confirm', 'POST /api/mfa/verify',
+  // The public product catalogue. Orders (/me/orders) need a session and are covered by the walk.
+  'GET /api/marketplace/items', 'GET /api/marketplace/items/x',
 ])
 
 test('every route that is not explicitly public refuses a request with no session', async (t) => {
