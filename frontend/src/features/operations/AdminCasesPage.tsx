@@ -1,3 +1,4 @@
+import { RevealPhone } from '@/features/admin/RevealPhone'
 import { useEffect, useState } from 'react'
 import { Section } from '@/components/ui/Section'
 import {
@@ -76,7 +77,7 @@ function AdminCasesPage() {
                 <div><p className="eyebrow">{item.caseType === 'POLICY_COVERED' ? 'Policy-covered funeral' : 'Coverage consultation'}</p><h2>{item.reference}</h2></div>
                 <span className="cases__status">{item.status.replaceAll('_', ' ').toLowerCase()}</span>
               </div>
-              <p><strong>Reporter:</strong> {item.reporterName} · {item.contactPhone}</p>
+              <p><strong>Reporter:</strong> {item.reporterName} · <RevealPhone entity="funeralCase" id={item.id} masked={item.contactPhone} /></p>
               {item.deceasedName && <p><strong>Deceased:</strong> {item.deceasedName} · {item.serviceLocation}</p>}
               {item.policyNumber && <p><strong>Policy:</strong> {item.policyNumber} · review: {item.coverageReviewStatus.toLowerCase()}</p>}
               {item.requestedPlan && <p><strong>Requested plan:</strong> {item.requestedPlan}</p>}

@@ -190,3 +190,17 @@ test('the audit chain detects any change to history', async (t) => {
   events[1].reason = 'edited later'
   assert.equal(await verifyAuditChain(), 2n)
 })
+
+test('a masked number sent to a messaging route is swapped for the real one, or refused', async () => {
+  const { resolveMaskedPhones } = await import('./resolveMasked')
+  const { maskPhone: mask } = await import('./mask')
+  ;(globalThis.__fidelityPrisma as never as Row).operationCase.findUnique = async ({ where }: { where: { reference: string } }) =>
+    where.reference === 'CASE-1' ? { phone: '+263772000111' } : null
+  ;(globalThis.__fidelityPrisma as never as Row).funeralCase.findUnique = async () => null
+  ;(globalThis.__fidelityPrisma as never as Row).user.findMany = async () => []
+  const body: Record<string, unknown> = { caseReference: 'CASE-1', familyPhone: mask('+263772000111') }
+  assert.deepEqual(await resolveMaskedPhones(body), { ok: true })
+  assert.equal(body.familyPhone, '+263772000111')
+  const unknown: Record<string, unknown> = { caseReference: 'CASE-1', familyPhone: '+263**00' }
+  assert.deepEqual(await resolveMaskedPhones(unknown), { ok: false, field: 'familyPhone' })
+})

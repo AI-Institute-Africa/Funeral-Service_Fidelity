@@ -23,6 +23,8 @@ const PortalMessagingPage = lazy(() => import('@/features/alerts/MessagingPage')
 const PortalActivityPage = lazy(() => import('@/features/admin/ActivityPage'))
 const PortalOperationsPage = lazy(() => import('@/features/operations/OperationsPage'))
 const PortalPolicyImportPage = lazy(() => import('@/features/operations/PolicyImportPage'))
+const PortalUsersPage = lazy(() => import('@/features/admin/UsersPage'))
+const PortalAuditPage = lazy(() => import('@/features/admin/AuditPage'))
 const PortalFuneralCasesPage = lazy(() => import('@/features/operations/AdminCasesPage'))
 const AccountFuneralCasesPage = lazy(() => import('@/features/operations/FuneralCasesPage'))
 const LoginPage = lazy(() => import('@/features/account/LoginPage'))
@@ -123,13 +125,31 @@ export function App() {
                   <Route path={paths.portalRequests} element={<PortalRequestsPage />} />
                   <Route path={paths.portalOrders} element={<PortalOrdersPage />} />
                   <Route element={<RequireAuth roles={['admin']} />}>
-                    <Route path={paths.portalCustomers} element={<PortalCustomersPage />} />
-                    <Route path={paths.portalProviders} element={<PortalProvidersPage />} />
-                    <Route path={paths.portalActivity} element={<PortalActivityPage />} />
-                    <Route path={paths.portalMessaging} element={<PortalMessagingPage />} />
-                    <Route path={paths.portalOperations} element={<PortalOperationsPage />} />
-                    <Route path={paths.portalPolicyImport} element={<PortalPolicyImportPage />} />
-                    <Route path={paths.portalFuneralCases} element={<PortalFuneralCasesPage />} />
+                    <Route element={<RequireAuth permission={{ module: 'contacts', actions: ['view', 'limited'] }} />}>
+                      <Route path={paths.portalCustomers} element={<PortalCustomersPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'fleet', actions: ['view', 'limited'] }} />}>
+                      <Route path={paths.portalProviders} element={<PortalProvidersPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'cases', actions: ['view', 'limited'] }} />}>
+                      <Route path={paths.portalActivity} element={<PortalActivityPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'admin', actions: ['edit'] }} />}>
+                      <Route path={paths.portalMessaging} element={<PortalMessagingPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'cases', actions: ['view', 'limited', 'dashboard'] }} />}>
+                      <Route path={paths.portalOperations} element={<PortalOperationsPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'contacts', actions: ['edit'] }} />}>
+                      <Route path={paths.portalPolicyImport} element={<PortalPolicyImportPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'cases', actions: ['view'] }} />}>
+                      <Route path={paths.portalFuneralCases} element={<PortalFuneralCasesPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={{ module: 'admin', actions: ['view'] }} />}>
+                      <Route path={paths.portalUsers} element={<PortalUsersPage />} />
+                      <Route path={paths.portalAudit} element={<PortalAuditPage />} />
+                    </Route>
                   </Route>
                 </Route>
               </Route>

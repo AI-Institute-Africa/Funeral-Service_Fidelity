@@ -1,6 +1,9 @@
 import { Router } from 'express'
 import { rateLimit } from '../middleware/rateLimit'
 import { requireAdminSession, requireSession } from '../middleware/session'
+import { requirePermission } from '../access/guards'
+import { maskPersonalData } from '../access/maskMiddleware'
+import { restoreMaskedPhones } from '../access/resolveMasked'
 import {
   createWhatsAppFuneralGroup,
   notifyDual,
@@ -23,7 +26,7 @@ export function createWhatsAppRouter() {
    * GET /api/whatsapp/staff-list
    * Returns directory of Fidelity operations staff for case & task assignment.
    */
-  router.get('/staff-list', requireAdminSession, (_req, res) => {
+  router.get('/staff-list', requireAdminSession, requirePermission('cases', 'edit', 'request'), maskPersonalData, (_req, res) => {
     res.json(KNOWN_STAFF)
   })
 
@@ -31,7 +34,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/send-notification
    * Sends structured operational notifications or custom messages to customer phone and Fidelity desk.
    */
-  router.post('/send-notification', requireAdminSession, async (req, res) => {
+  router.post('/send-notification', requireAdminSession, requirePermission('cases', 'edit', 'request'), restoreMaskedPhones, async (req, res) => {
     try {
       const { phone, kind, payload, customMessage, copyAdmin } = req.body
 
@@ -72,7 +75,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/create-case-group
    * Creates an automatic dedicated WhatsApp Funeral Group for timeline coordination.
    */
-  router.post('/create-case-group', requireAdminSession, async (req, res) => {
+  router.post('/create-case-group', requireAdminSession, requirePermission('cases', 'edit', 'request'), restoreMaskedPhones, async (req, res) => {
     try {
       const { caseReference, deceasedName, customerName, familyPhone, coordinatorPhone } = req.body
 
@@ -153,7 +156,7 @@ export function createWhatsAppRouter() {
    * Notifies assigned staff member via WhatsApp, Email, SMS,
    * AND notifies customer via WhatsApp, Email, SMS, or Call.
    */
-  router.post('/notify-assignment', requireAdminSession, async (req, res) => {
+  router.post('/notify-assignment', requireAdminSession, requirePermission('cases', 'edit', 'request'), restoreMaskedPhones, async (req, res) => {
     try {
       const {
         caseReference,
@@ -208,7 +211,7 @@ export function createWhatsAppRouter() {
    * Notifies staff member via WhatsApp, Email, and SMS AND broadcasts to the case WhatsApp group simultaneously
    * when assigned a task, stage, or checklist item (or when a task logbook entry is recorded).
    */
-  router.post('/notify-task', requireAdminSession, async (req, res) => {
+  router.post('/notify-task', requireAdminSession, requirePermission('cases', 'edit', 'request'), restoreMaskedPhones, async (req, res) => {
     try {
       const {
         caseReference,
@@ -283,7 +286,7 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/notify-walkin
    * Dispatches notifications when a walk-in request is logged.
    */
-  router.post('/notify-walkin', requireAdminSession, async (req, res) => {
+  router.post('/notify-walkin', requireAdminSession, requirePermission('cases', 'edit', 'request'), restoreMaskedPhones, async (req, res) => {
     try {
       const {
         caseReference,
