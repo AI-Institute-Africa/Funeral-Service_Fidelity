@@ -99,7 +99,7 @@ async function startApp(t: test.TestContext) {
         const [role, branchId] = part.split(':')
         return { role, branchId: branchId ?? null }
       })
-      req.sessionUser = { userId: 'u1', role: 'ADMIN', phoneNumber: '+263770000001', assignments }
+      req.sessionUser = { userId: 'u1', role: 'ADMIN', sid: 's1', mfa: true, phoneNumber: '+263770000001', assignments }
     }
     next()
   })

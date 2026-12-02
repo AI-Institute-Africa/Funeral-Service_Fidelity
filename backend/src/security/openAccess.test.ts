@@ -44,6 +44,9 @@ const PUBLIC = new Set([
   'POST /api/auth/otp', 'POST /api/auth/signin', 'POST /api/auth/signup', 'POST /api/auth/signout',
   'GET /api/memorials/x', 'GET /api/memorials/x/tributes', 'POST /api/memorials/x/tributes', 'POST /api/memorials/x/offerings',
   'POST /api/assistant/chat',
+  // Second step of staff sign-in: reached with a challenge token from the one-time-code step, not a session.
+  'POST /api/auth/mfa/enrol/start', 'POST /api/auth/mfa/enrol/confirm', 'POST /api/auth/mfa/verify',
+  'POST /api/mfa/enrol/start', 'POST /api/mfa/enrol/confirm', 'POST /api/mfa/verify',
 ])
 
 test('every route that is not explicitly public refuses a request with no session', async (t) => {

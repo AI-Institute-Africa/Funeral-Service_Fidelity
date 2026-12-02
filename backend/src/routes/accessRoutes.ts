@@ -7,6 +7,7 @@ import { STAFF_ROLES, matrixFor, type StaffRoleName } from '../access/permission
 import { auditFromRequest, verifyAuditChain } from '../audit/audit'
 import { prisma } from '../lib/prisma'
 import { rateLimit } from '../middleware/rateLimit'
+import { revokeUserSessions } from '../security/sessions'
 
 const revealSchema = z.object({
   entity: z.enum(['operationCase', 'funeralCase', 'customer']),
@@ -155,6 +156,8 @@ export function createAccessRouter(): Router {
       const created = await prisma.userRoleAssignment.create({
         data: { userId: target.id, role: parsed.data.role, branchId: parsed.data.branchId, grantedBy: req.sessionUser!.userId },
       })
+      // The person signs in again so their session carries exactly the new access.
+      await revokeUserSessions(target.id)
       res.status(201).json(created)
     } catch (error) {
       next(error)
@@ -175,6 +178,39 @@ export function createAccessRouter(): Router {
       }
       await auditFromRequest(req, { action: 'role.revoke', entityType: 'user', entityId: assignment.userId, detail: { role: assignment.role, branchId: assignment.branchId } })
       await prisma.userRoleAssignment.delete({ where: { id: assignment.id } })
+      await revokeUserSessions(assignment.userId)
+      res.json({ ok: true })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // Remote sign-out: a lost phone, a leaver, or a role that should not have been granted.
+  router.post('/users/:userId/sessions/revoke', requirePermission('admin', 'edit'), async (req, res, next) => {
+    try {
+      const userId = String(req.params.userId)
+      await auditFromRequest(req, { action: 'session.revoke_all', entityType: 'user', entityId: userId })
+      res.json({ revoked: await revokeUserSessions(userId) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // Lost authenticator and no recovery codes: the person enrols again at their next sign-in.
+  router.post('/users/:userId/mfa/reset', requirePermission('admin', 'edit'), async (req, res, next) => {
+    try {
+      const userId = String(req.params.userId)
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+      if (reason.length < 10) {
+        res.status(422).json({ code: 'validation_failed', message: 'Give a reason of at least 10 characters.' })
+        return
+      }
+      await auditFromRequest(req, { action: 'mfa.reset', entityType: 'user', entityId: userId, reason })
+      await prisma.$transaction([
+        prisma.staffMfa.deleteMany({ where: { userId } }),
+        prisma.recoveryCode.deleteMany({ where: { userId } }),
+      ])
+      await revokeUserSessions(userId)
       res.json({ ok: true })
     } catch (error) {
       next(error)

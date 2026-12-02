@@ -58,7 +58,7 @@ test('operations case registration and editing require committed database writes
   const app = express()
   app.use(express.json())
   app.use((req, _res, next) => {
-    req.sessionUser = { userId: 'test-admin', role: 'ADMIN', phoneNumber: null, assignments: [{ role: 'BRANCH_MANAGER', branchId: null }] }
+    req.sessionUser = { userId: 'test-admin', role: 'ADMIN', sid: 's1', mfa: true, phoneNumber: null, assignments: [{ role: 'BRANCH_MANAGER', branchId: null }] }
     next()
   })
   app.use('/admin', createOperationsRouter())
