@@ -81,6 +81,12 @@ To enable live invitations, apply the survey migration, rebuild and run the API 
 
 Apply the Prisma migrations, provision the first administrator using the guarded `backend` `npm run admin:provision` command and the required `ADMIN_PHONE`, `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, and `ALLOW_ADMIN_PROVISIONING=I_UNDERSTAND` environment values, and configure live SMS before enabling customer access. WhatsApp group creation also requires a connected bridge paired to a dedicated Fidelity-owned number and an enabled sending setting. The bridge uses Baileys, an unofficial WhatsApp Web client; obtain explicit compliance approval before production deployment. Real groups are created only after the reporter's consent is recorded.
 
+### Funeral livestream coverage (CR-02)
+
+Customers request coverage from a registered funeral case and confirm they have the family's permission for a public broadcast. The assigned coordinator opens the request from **Funeral coordinator**, prepares a private RTMPS feed, and verifies the video and audio in OBS or another encoder. **Approve and go live** starts Facebook and YouTube. The existing WhatsApp bridge posts both watch links to the consented case group after both platforms report that the broadcast is live.
+
+Apply `npm run db:migrate` and `npm run db:generate` in `backend` before rolling out the API and WhatsApp bridge. Set the `FUNERAL_LIVE_*` backend environment variables listed in `backend/.env.example`. Use a Cloudflare Stream account with a Stream Write token, a Facebook Page ID and authorized Page token for `FidelityFuneral`, and OAuth credentials with offline access to the live-enabled `@flazimbabwe7256` YouTube channel. Enable the YouTube Data API v3 and use the `https://www.googleapis.com/auth/youtube` scope. Keep provider credentials in the deployment secret store. The configured WhatsApp bridge must be running with sending enabled and the family group active. Customers can submit requests while the platform connections are pending.
+
 ## Project layout
 
 | Folder | What it is |

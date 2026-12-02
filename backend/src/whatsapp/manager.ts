@@ -544,12 +544,12 @@ async function sendRow(row: OutboxRow): Promise<SendResult> {
   })
 }
 
-export async function sendCaseSurveyInvitation(groupJid: string, text: string, messageId: string): Promise<boolean> {
+export async function sendCaseWhatsAppMessage(jid: string, text: string, messageId: string): Promise<boolean> {
   if (!env.alerts.enabled || !(await isWhatsAppEnabled())) return false
   return paced(async () => {
     const sock = session?.sock
     if (!sock?.ws.isOpen) return false
-    const result = await sock.sendMessage(groupJid, { text, linkPreview: null }, { messageId })
+    const result = await sock.sendMessage(jid, { text, linkPreview: null }, { messageId })
     return Boolean(result?.key.id === messageId)
   })
 }

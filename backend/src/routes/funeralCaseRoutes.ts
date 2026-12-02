@@ -7,6 +7,8 @@ import { bridgeSyncCaseGroup } from '../whatsapp/bridgeClient'
 import { createWhatsAppFuneralGroup, sendToCaseWhatsAppGroup } from '../services/whatsappGateway'
 import { assignmentSchema, caseDocumentSchema, caseIdSchema, caseInputSchema, relativeSchema } from '../cases/validation'
 import { dispatchWorkflowNotifications } from '../services/multiChannelNotifier'
+import type { FuneralLivestream } from '@prisma/client'
+import { livestreamCustomerStatus } from '../cases/funeralLivestream'
 
 function reference(): string {
   return `FLA-${randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase()}`
@@ -116,6 +118,7 @@ function asPublicCase(item: {
   coverageReviewStatus: string
   createdAt: Date
   assignedStaff?: { id: string; phoneNumber: string | null; adminProfile: { firstName: string; lastName: string } | null } | null
+  livestream?: FuneralLivestream | null
   whatsappGroup?: { status: string; error: string | null; participants: { displayName: string; phoneNumber: string; relationship: string | null; participantType: string; addedAt: Date | null; removedAt: Date | null }[] } | null
 }) {
   return {
@@ -136,6 +139,7 @@ function asPublicCase(item: {
     requestedServices: item.requestedServices,
     policyNumber: item.policyNumber,
     coverageReviewStatus: item.coverageReviewStatus,
+    livestream: item.livestream ? livestreamCustomerStatus(item.livestream) : null,
     createdAt: item.createdAt.toISOString(),
     assignedStaff: item.assignedStaff ? {
       id: item.assignedStaff.id,
@@ -220,7 +224,7 @@ export function createFuneralCaseRouter(): Router {
     try {
       const cases = await prisma.funeralCase.findMany({
         where: { reporterUserId: req.sessionUser!.userId },
-        include: { assignedStaff: { select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true } } } }, whatsappGroup: { include: { participants: true } } },
+        include: { assignedStaff: { select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true } } } }, whatsappGroup: { include: { participants: true } }, livestream: true },
         orderBy: { createdAt: 'desc' },
       })
       if (cases && cases.length) {
@@ -535,6 +539,7 @@ export function createFuneralCaseRouter(): Router {
         include: {
           assignedStaff: { select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true } } } },
           whatsappGroup: { include: { participants: true } },
+          livestream: true,
         },
         orderBy: { createdAt: 'desc' },
         take: 200,

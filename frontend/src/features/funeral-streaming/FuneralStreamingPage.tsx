@@ -23,7 +23,12 @@ export default function FuneralStreamingPage() {
         </div>
         <Link className="btn btn--outline" to={paths.accountFuneralRecords}><Icon name="archive" size={18} /> Funeral records</Link>
       </header>
-      <div className="callout callout--warning"><Icon name="alert" size={20} /><div><strong>Demonstration only.</strong> This prototype uses simulated video and placeholder footage. It does not integrate with real live streaming services and must not be presented as an actual funeral broadcast.</div></div>
+      <section className="card stack">
+        <h2 className="panel__title">Request livestream coverage</h2>
+        <p className="muted">Open your funeral case to request coverage. Once your coordinator starts the broadcast, we’ll send the watch links to your funeral WhatsApp group.</p>
+        <Link className="btn btn--primary" to={paths.accountFuneralCases}>Open funeral cases</Link>
+      </section>
+      <div className="callout callout--warning"><Icon name="alert" size={20} /><div><strong>Sample coverage records below.</strong> Their statuses and replay footage are for demonstration.</div></div>
       <div className="fs-list">
         {streams.map((s) => (
           <article key={s.id} className="card stack">
