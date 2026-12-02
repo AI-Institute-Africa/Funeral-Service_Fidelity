@@ -4,7 +4,10 @@ export {
   PRIVATE_QUERY_ROOT,
   useDemoSignIn,
   useRequestOtp,
+  useConfirmMfaEnrolment,
+  useMfaVerify,
   useSignIn,
+  useStartMfaEnrolment,
   useSignOut,
   useSignUp,
   useUpdateProfile,
@@ -17,7 +20,8 @@ export type { Access, AccessAction, AccessModule } from './access'
 export { useSignOutAndLeave } from './useSignOutAndLeave'
 export { demoPersonas, DEMO_OTP } from './demo'
 export type { DemoPersona } from './demo'
-export type { Language, ProfileUpdate, Role, User } from './types'
+export type { Language, MfaChallenge, ProfileUpdate, Role, User } from './types'
+export { isMfaChallenge } from './types'
 export { formatPhone, isEmail, normalisePhone, safeNextPath } from './validation'
 // Mock mode only: lets the mock account server know who is signed in. Live mode uses the session cookie.
 export { readSessionUser } from './session'

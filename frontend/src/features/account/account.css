@@ -464,3 +464,8 @@
     color: var(--color-text-muted);
   }
 }
+
+/* Two-step sign-in */
+.recovery-codes { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.recovery-codes code, .setup-key { font-size: 1.05rem; letter-spacing: 0.08em; }
+.auth-steps-list { padding-inline-start: 1.25rem; display: grid; gap: 0.75rem; }

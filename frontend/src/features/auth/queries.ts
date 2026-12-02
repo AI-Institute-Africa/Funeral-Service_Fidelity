@@ -1,9 +1,9 @@
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { env } from '@/lib/env'
-import { getMe, requestOtp, signIn, signInAsPersona, signOut, signUp, updateProfile } from './api'
+import { confirmMfaEnrolment, getMe, requestOtp, signIn, signInAsPersona, signOut, signUp, startMfaEnrolment, updateProfile, verifyMfa } from './api'
 import { readSessionUser } from './session'
 import { clearSignOutIntent } from './signout-intent'
-import type { User } from './types'
+import { isMfaChallenge, type User } from './types'
 
 export const meQueryKey = ['me'] as const
 
@@ -38,7 +38,20 @@ export const useRequestOtp = () => useMutation({ mutationFn: requestOtp })
 
 export function useSignIn() {
   const storeUser = useStoreUser()
-  return useMutation({ mutationFn: signIn, onSuccess: storeUser })
+  // A staff challenge is not a session yet: nothing is stored until the second step succeeds.
+  return useMutation({ mutationFn: signIn, onSuccess: (result) => { if (!isMfaChallenge(result)) storeUser(result) } })
+}
+
+export function useMfaVerify() {
+  const storeUser = useStoreUser()
+  return useMutation({ mutationFn: verifyMfa, onSuccess: (result) => storeUser(result.user) })
+}
+
+export const useStartMfaEnrolment = () => useMutation({ mutationFn: startMfaEnrolment })
+
+export function useConfirmMfaEnrolment() {
+  const storeUser = useStoreUser()
+  return useMutation({ mutationFn: confirmMfaEnrolment, onSuccess: (result) => storeUser(result.user) })
 }
 
 export function useSignUp() {
