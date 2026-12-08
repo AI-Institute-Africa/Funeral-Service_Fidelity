@@ -6,6 +6,7 @@ import { AuthLayout } from '@/components/layout/AuthLayout'
 import { HomeLayout } from '@/components/layout/HomeLayout'
 import { PortalLayout } from '@/components/layout/PortalLayout'
 import { paths } from '@/config/routes'
+import { myTasksPermission } from '@/config/site'
 import { AuthProvider, RequireAuth } from '@/features/auth'
 import { CartDrawer } from '@/features/marketplace'
 import { HomePage } from '@/features/home/HomePage'
@@ -148,6 +149,8 @@ export function App() {
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'cases', actions: ['view', 'limited'] }} />}>
                       <Route path={paths.portalActivity} element={<PortalActivityPage />} />
+                    </Route>
+                    <Route element={<RequireAuth permission={myTasksPermission} />}>
                       <Route path={paths.portalTasks} element={<PortalMyTasksPage />} />
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'admin', actions: ['edit'] }} />}>

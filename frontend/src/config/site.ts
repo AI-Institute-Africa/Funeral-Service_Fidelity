@@ -101,6 +101,9 @@ const sectionPermission: Record<OperationsSection, [AccessModule, ...AccessActio
   audit: ['admin', 'view'],
 }
 
+/** Who sees "My tasks", used by both the link and the route. 'own' covers drivers, who only have their own work. */
+export const myTasksPermission: { module: AccessModule; actions: AccessAction[] } = { module: 'cases', actions: ['view', 'limited', 'own'] }
+
 /**
  * The portal's navigation: what each kind of staff member gets. When `access` is given, links the person's
  * roles do not allow are left out (a stores clerk never sees Customers or Messaging).
@@ -125,7 +128,7 @@ export function portalNav(role: 'admin' | 'provider', currentSection?: Operation
     } as AccountNavGroup]),
     ...maybe(allow('cases', 'view'), { label: 'Funeral coordinator', to: paths.portalFuneralCases, icon: 'shield' }),
     ...maybe(allow('admin', 'view'), { label: 'Staff accounts', to: paths.portalStaff, icon: 'users' }),
-    ...maybe(allow('cases', 'view', 'limited'), { label: 'My tasks', to: paths.portalTasks, icon: 'clock' }),
+    ...maybe(allow(myTasksPermission.module, ...myTasksPermission.actions), { label: 'My tasks', to: paths.portalTasks, icon: 'clock' }),
     ...maybe(allow('fleet', 'view', 'limited'), { label: 'Fleet management', to: paths.portalFleet, icon: 'truck' }),
     ...maybe(allow('fleet', 'view', 'limited'), { label: 'Assets & inventory', to: paths.portalAssetsInventory, icon: 'archive' }),
     ...maybe(allow('cases', 'view', 'edit'), { label: 'Chema Admin Portal', to: 'http://localhost:3001', icon: 'shield' }),
