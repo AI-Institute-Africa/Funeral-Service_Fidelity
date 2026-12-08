@@ -189,14 +189,17 @@ export function advanceOrder(record: OrderRecord, now: number): OrderRecord {
   return current
 }
 
-/** What an order can be moved to next by a person (administrator or provider). */
+/**
+ * What an order can be moved to next by a person (administrator or provider). 'delivered' is the finished state,
+ * shown as "Closed"; 'closed' only exists on older records. Mirrored in backend/src/lib/orderStatus.ts.
+ */
 export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   awaiting_payment: ['cancelled'],
   payment_failed: ['cancelled'],
   paid: ['confirmed', 'cancelled'],
   confirmed: ['in_progress', 'cancelled'],
-  in_progress: ['delivered', 'closed', 'cancelled'],
-  delivered: ['closed'],
+  in_progress: ['delivered', 'cancelled'],
+  delivered: [],
   closed: [],
   cancelled: [],
 }

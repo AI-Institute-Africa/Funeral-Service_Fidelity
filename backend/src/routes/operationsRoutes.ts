@@ -14,6 +14,8 @@ import {
   type StoredRequest,
 } from '../lib/fallbackPortalStore'
 import { requireAdminSession } from '../middleware/session'
+import { isOrderStatus, nextOrderStatuses, withOrderActions } from '../lib/orderStatus'
+import { stopOrderSimulation } from './marketplaceRoutes'
 import { branchScope, branchWhere, hasPermission, inScope, requirePermission } from '../access/guards'
 import { maskPersonalData } from '../access/maskMiddleware'
 import { auditFromRequest } from '../audit/audit'
@@ -1509,7 +1511,7 @@ export function createOperationsRouter(): Router {
   router.get('/orders', requirePermission('finance', 'view'), async (req, res) => {
     const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined
     const all = listStoredOrders()
-    res.json(statusFilter ? all.filter((o) => o.status === statusFilter) : all)
+    res.json((statusFilter ? all.filter((o) => o.status === statusFilter) : all).map(withOrderActions))
   })
 
   // POST /api/admin/orders (walk-in order)
@@ -1581,13 +1583,17 @@ export function createOperationsRouter(): Router {
       })
     }
 
-    res.status(201).json(order)
+    res.status(201).json(withOrderActions(order))
   })
 
   // PATCH /api/admin/orders/:id
   router.patch('/orders/:id', requirePermission('finance', 'edit'), async (req, res) => {
     const { id } = req.params
-    const nextStatus = String(req.body?.status || '')
+    const nextStatus: unknown = req.body?.status
+    if (!isOrderStatus(nextStatus)) {
+      res.status(422).json({ code: 'validation_failed', message: 'Choose an order status.' })
+      return
+    }
     const all = listStoredOrders()
     const idx = all.findIndex((o) => o.id === id)
     if (idx === -1) {
@@ -1595,14 +1601,20 @@ export function createOperationsRouter(): Router {
       return
     }
     const current = all[idx]
+    if (!nextOrderStatuses(current.status).includes(nextStatus)) {
+      res.status(409).json({ code: 'invalid_transition', message: 'The order cannot move to that status from where it is now.' })
+      return
+    }
     const updated: StoredOrder = {
       ...current,
-      status: nextStatus || current.status,
+      status: nextStatus,
       events: [...current.events, { at: new Date().toISOString(), label: `Status updated to ${nextStatus}` }],
-      actions: nextStatus === 'confirmed' ? ['in_progress'] : nextStatus === 'in_progress' ? ['delivered'] : [],
+      actions: nextOrderStatuses(nextStatus),
     }
     all[idx] = updated
     saveStoredOrders(all)
+    // Once staff move an order it is theirs to manage, so the demo timer must not move it again.
+    stopOrderSimulation(updated.id)
     res.json(updated)
   })
 
@@ -1668,7 +1680,7 @@ export function createOperationsRouter(): Router {
       memorialCount: 0,
       totalSpend: orders.reduce((sum, o) => sum + (o.total || 0), 0),
       requests,
-      orders,
+      orders: orders.map(withOrderActions),
       memorials: [],
     })
   })
