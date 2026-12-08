@@ -49,6 +49,8 @@ const PUBLIC = new Set([
   // Second step of staff sign-in: reached with a challenge token from the one-time-code step, not a session.
   'POST /api/auth/mfa/enrol/start', 'POST /api/auth/mfa/enrol/confirm', 'POST /api/auth/mfa/verify',
   'POST /api/mfa/enrol/start', 'POST /api/mfa/enrol/confirm', 'POST /api/mfa/verify',
+  // After-funeral feedback: families have no account, so the signed link in the request body is the credential.
+  'POST /api/funeral-surveys/access', 'POST /api/funeral-surveys/responses',
   // The public product catalogue. Orders (/me/orders) need a session and are covered by the walk.
   'GET /api/marketplace/items', 'GET /api/marketplace/items/x',
 ])
@@ -76,6 +78,27 @@ test('every route that is not explicitly public refuses a request with no sessio
     if (res.status !== 401) open.push(`${method} ${path} -> ${res.status}`)
   }
   assert.deepEqual(open, [], `these routes answered without a session:\n${open.join('\n')}`)
+})
+
+test('the public feedback routes refuse a link that was not signed by this server', async (t) => {
+  const { createApp } = await import('../app')
+  const server = (await createApp()).listen(0, '127.0.0.1')
+  t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}/api/funeral-surveys/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+  const id = 'c0a80123-4567-4890-8123-456789abc001'
+  for (const token of ['', id, `${id}.${'a'.repeat(43)}`]) {
+    assert.equal((await post('access', { token })).status, 404, `access with ${token || 'no token'}`)
+    const response = await post('responses', { token, submissionId: id, overall: 5 })
+    assert.equal(response.status, 404, `response with ${token || 'no token'}`)
+  }
 })
 
 test('a missing or weak JWT_SECRET stops the server from starting', async () => {

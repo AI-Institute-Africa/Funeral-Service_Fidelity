@@ -101,7 +101,9 @@ describe('request lifecycle', () => {
 describe('order permissions', () => {
   it('lets an administrator make any legal move, including cancelling', () => {
     expect(orderActionsFor(order('FS-1035'), 'admin')).toEqual(['confirmed', 'cancelled'])
-    expect(orderActionsFor(order('FS-1017'), 'admin')).toEqual([])
+    expect(orderActionsFor(order('FS-1017'), 'admin')).toEqual(['closed']) // delivered
+    expect(orderActionsFor({ ...order('FS-1017'), status: 'closed' }, 'admin')).toEqual([])
+    expect(orderActionsFor({ ...order('FS-1017'), status: 'cancelled' }, 'admin')).toEqual([])
   })
 
   it('lets a provider move only orders that are wholly theirs, and never cancel', () => {

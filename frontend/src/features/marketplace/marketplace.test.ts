@@ -145,7 +145,11 @@ describe('order lifecycle', () => {
     expect(advanceOrder(order, T0 + PAYMENT_DELAY_MS - 1).payment.status).toBe('pending')
     const paid = advanceOrder(order, T0 + PAYMENT_DELAY_MS)
     expect(paid).toMatchObject({ status: 'paid', payment: { status: 'paid' } })
-    expect(paid.events.map((event) => event.label)).toEqual(['Order placed', 'Payment received'])
+    expect(paid.events.map((event) => event.label)).toEqual([
+      'Order placed',
+      'Payment received',
+      'Posted to Fidelity Life ERP (ERP-FLA-FS-2000)',
+    ])
   })
 
   it('walks a paid order through confirmed, in progress and delivered', () => {
@@ -158,9 +162,10 @@ describe('order lifecycle', () => {
     expect(done.events.map((event) => event.label)).toEqual([
       'Order placed',
       'Payment received',
+      'Posted to Fidelity Life ERP (ERP-FLA-FS-2000)',
       'Confirmed by Msasa Florists',
-      'Being prepared',
-      'Delivered',
+      'In Progress',
+      'Closed',
     ])
   })
 

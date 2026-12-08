@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cemeteries, googleMapsSearchUrl, searchCemeteries, searchGraves } from './data'
+import { cemeteries, googleMapsSearchUrl, graveRecords, searchCemeteries, searchGraves } from './data'
 
 describe('cemetery search', () => {
   it('returns everything for an empty query', () => {
@@ -18,11 +18,17 @@ describe('grave search', () => {
     expect(searchGraves('  ')).toEqual([])
   })
   it('narrows by year of death', () => {
-    expect(searchGraves('tendai moyo')).toHaveLength(2)
     expect(searchGraves('tendai moyo', 2021).map((g) => g.plot)).toEqual(['B-114'])
+    expect(searchGraves('tendai moyo', 2020)).toEqual([])
   })
-  it('flags unverified records', () => {
-    expect(searchGraves('tendai moyo', 2020)[0].verified).toBe(false)
+  it('keeps unverified records in the results, still marked as unverified', () => {
+    // No demo record is unverified, so add one for the length of this test.
+    graveRecords.push({ ...graveRecords[0], id: 'gr-test', fullName: 'Unverified Person', verified: false })
+    try {
+      expect(searchGraves('unverified person').map((g) => g.verified)).toEqual([false])
+    } finally {
+      graveRecords.pop()
+    }
   })
 })
 

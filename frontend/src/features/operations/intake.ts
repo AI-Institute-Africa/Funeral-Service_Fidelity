@@ -78,7 +78,8 @@ export function createOnlineFuneralCase(
     policyReference: policy.number,
     intakeChannel: 'online',
     postMortem: 'pending',
-    stages: createCaseStages(),
+    // Nobody is assigned until a coordinator does it, matching the server.
+    stages: createCaseStages().map((stage) => ({ ...stage, assignedTo: '' })),
     checklist: input.services.map((name) => {
       const option = FUNERAL_SERVICE_OPTIONS.find((service) => service.name === name)
       if (!option) throw new Error('One of the selected service options is no longer available. Refresh and try again.')
