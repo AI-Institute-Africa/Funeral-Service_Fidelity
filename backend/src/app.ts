@@ -19,8 +19,11 @@ import { createErpRouter } from './routes/erpRoutes'
 import { createAccessRouter } from './routes/accessRoutes'
 import { createConsentRouter } from './consent/routes'
 import { createMarketplaceRouter } from './routes/marketplaceRoutes'
+import { createResourceRouter } from './routes/resourceRoutes'
+import { createFuneralTaskRouter } from './routes/funeralTaskRoutes'
+import { createStaffRouter } from './routes/staffRoutes'
 
-/** Async because the alerts runtime connects to the job queue before its routes can be mounted. */
+/** Builds the API app; the optional alert queue connects lazily on the first dispatch. */
 export async function createApp() {
   const app = express()
 
@@ -54,12 +57,15 @@ export async function createApp() {
   app.use('/api', createFuneralLivestreamRouter())
   app.use('/api', createConsentRouter())
   app.use('/api/admin', requireAdminSession, createAccessRouter())
+  app.use('/api', createFuneralTaskRouter())
+  app.use('/api', createResourceRouter())
   app.use('/api/admin', createOperationsRouter())
   app.use('/api', createMemorialRouter())
   app.use('/api', createMarketplaceRouter())
   app.use('/api/assistant', createAssistantRouter())
   app.use('/api/whatsapp', createWhatsAppRouter())
   app.use('/api/erp', createErpRouter())
+  app.use('/api/admin/staff', createStaffRouter())
 
   const alerts = await createAlertsRuntime()
   if (alerts) {

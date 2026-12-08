@@ -154,6 +154,13 @@ enum AssignmentStatus {
   CANCELLED
 }
 
+enum FuneralCaseTaskStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
 enum MediaType {
   PHOTO
   VIDEO
@@ -215,6 +222,54 @@ enum FuneralCaseStatus {
   CANCELLED
 }
 
+enum FuneralAssetStatus {
+  ACTIVE
+  MAINTENANCE
+  RETIRED
+}
+
+enum FuneralAssetInspectionStatus {
+  PENDING_INSPECTION
+  TESTING_IN_PROGRESS
+  QUALITY_APPROVED
+  REJECTED
+}
+
+enum FuneralAssetSerialStatus {
+  ACTIVE
+  FAULTY
+  UNDER_REPAIR
+  CONDEMNED
+  DISPOSED
+  MISSING
+  ISSUED
+}
+
+enum FuneralAssetMaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum FuneralStockMovementType {
+  RECEIPT
+  ISSUE
+  RESERVATION
+  RELEASE
+  ADJUSTMENT
+}
+
+enum FuneralInventoryCategory {
+  COFFIN
+  OTHER
+}
+
+enum FuneralInventoryStatus {
+  ACTIVE
+  INACTIVE
+}
+
 enum CoverageReviewStatus {
   NOT_APPLICABLE
   PENDING
@@ -240,23 +295,26 @@ enum WhatsAppCaseParticipantType {
 }
 
 model User {
-  id                String    @id @default(uuid()) @db.Uuid
-  phoneNumber       String?   @unique @map("phone_number")
-  email             String?   @unique
-  passwordHash      String?   @map("password_hash")
-  role              UserRole
-  isActive          Boolean   @default(true) @map("is_active")
-  emailVerifiedAt   DateTime? @map("email_verified_at")
-  lastLoginAt       DateTime? @map("last_login_at")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
+  id              String    @id @default(uuid()) @db.Uuid
+  phoneNumber     String?   @unique @map("phone_number")
+  email           String?   @unique
+  passwordHash    String?   @map("password_hash")
+  role            UserRole
+  isActive        Boolean   @default(true) @map("is_active")
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  lastLoginAt     DateTime? @map("last_login_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  customerProfile   CustomerProfile?
-  adminProfile      Admin?
-  auditLogsAsUser   AuditLog[] @relation("AuditLogActorUser")
-  policyImportBatches PolicyImportBatch[]
-  funeralCasesCreated FuneralCase[] @relation("FuneralCaseReporter")
-  funeralCasesAssigned FuneralCase[] @relation("FuneralCaseAssignee")
+  customerProfile           CustomerProfile?
+  adminProfile              Admin?
+  auditLogsAsUser           AuditLog[]                @relation("AuditLogActorUser")
+  policyImportBatches       PolicyImportBatch[]
+  funeralCasesCreated       FuneralCase[]             @relation("FuneralCaseReporter")
+  funeralCasesAssigned      FuneralCase[]             @relation("FuneralCaseAssignee")
+  funeralTasksAssigned      FuneralCaseTask[]         @relation("FuneralCaseTaskAssignee")
+  funeralTasksCreated       FuneralCaseTask[]         @relation("FuneralCaseTaskCreator")
+  funeralTaskUpdates        FuneralCaseTaskUpdate[]   @relation("FuneralCaseTaskUpdateActor")
   whatsappParticipantsAdded WhatsAppCaseParticipant[] @relation("WhatsAppParticipantAddedBy")
   roleAssignments   UserRoleAssignment[]
   sessions          Session[]
@@ -268,44 +326,44 @@ model User {
 }
 
 model CustomerProfile {
-  id                   String                    @id @default(uuid()) @db.Uuid
-  userId               String                    @unique @map("user_id") @db.Uuid
-  firstName            String                    @map("first_name")
-  lastName             String                    @map("last_name")
-  phoneNumber          String?                   @map("phone_number")
-  nationalIdOrPassport String?                   @map("national_id_or_passport")
-  addressLine1         String?                   @map("address_line_1")
-  addressLine2         String?                   @map("address_line_2")
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @unique @map("user_id") @db.Uuid
+  firstName            String    @map("first_name")
+  lastName             String    @map("last_name")
+  phoneNumber          String?   @map("phone_number")
+  nationalIdOrPassport String?   @map("national_id_or_passport")
+  addressLine1         String?   @map("address_line_1")
+  addressLine2         String?   @map("address_line_2")
   city                 String?
   province             String?
   country              String?
-  dateOfBirth          DateTime?                 @map("date_of_birth")
-  preferredLanguage   String                    @default("en") @map("preferred_language")
-  createdAt            DateTime                  @default(now()) @map("created_at")
-  updatedAt            DateTime                  @updatedAt @map("updated_at")
+  dateOfBirth          DateTime? @map("date_of_birth")
+  preferredLanguage    String    @default("en") @map("preferred_language")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
-  user                 User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  quotationRequests    QuotationRequest[]
-  assistanceRequests   FuneralAssistanceRequest[]
-  memorials            Memorial[]
-  marketplaceOrders    MarketplaceOrder[]
-  mediaConsents        MediaConsent[]
+  user                  User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quotationRequests     QuotationRequest[]
+  assistanceRequests    FuneralAssistanceRequest[]
+  memorials             Memorial[]
+  marketplaceOrders     MarketplaceOrder[]
+  mediaConsents         MediaConsent[]
   uploadedMemorialMedia MemorialMedia[]
 
   @@map("customer_profiles")
 }
 
 model Admin {
-  id              String                     @id @default(uuid()) @db.Uuid
-  userId          String                     @unique @map("user_id") @db.Uuid
-  firstName       String                     @map("first_name")
-  lastName        String                     @map("last_name")
-  jobTitle        String?                    @map("job_title")
-  isSuperAdmin    Boolean                    @default(false) @map("is_super_admin")
-  createdAt       DateTime                   @default(now()) @map("created_at")
-  updatedAt       DateTime                   @updatedAt @map("updated_at")
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  jobTitle     String?  @map("job_title")
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  user            User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
   providerRecords FuneralServiceProvider[]
   assignments     ProviderAssignment[]
   auditLogs       AuditLog[]
@@ -314,27 +372,27 @@ model Admin {
 }
 
 model FuneralServiceProvider {
-  id                 String               @id @default(uuid()) @db.Uuid
+  id                 String   @id @default(uuid()) @db.Uuid
   name               String
-  providerType       String               @map("provider_type")
-  contactPerson      String               @map("contact_person")
-  phoneNumber        String               @map("phone_number")
+  providerType       String   @map("provider_type")
+  contactPerson      String   @map("contact_person")
+  phoneNumber        String   @map("phone_number")
   email              String?
-  addressLine1       String               @map("address_line_1")
-  addressLine2       String?              @map("address_line_2")
+  addressLine1       String   @map("address_line_1")
+  addressLine2       String?  @map("address_line_2")
   city               String
   province           String
   country            String
   website            String?
   description        String?
-  registrationNumber String?              @map("registration_number")
-  isActive           Boolean              @default(true) @map("is_active")
-  createdByAdminId   String               @map("created_by_admin_id") @db.Uuid
-  createdAt          DateTime             @default(now()) @map("created_at")
-  updatedAt          DateTime             @updatedAt @map("updated_at")
+  registrationNumber String?  @map("registration_number")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdByAdminId   String   @map("created_by_admin_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
 
-  createdByAdmin     Admin                @relation(fields: [createdByAdminId], references: [id], onDelete: Restrict)
-  assignments        ProviderAssignment[]
+  createdByAdmin Admin                @relation(fields: [createdByAdminId], references: [id], onDelete: Restrict)
+  assignments    ProviderAssignment[]
 
   @@unique([email])
   @@unique([registrationNumber])
@@ -342,14 +400,14 @@ model FuneralServiceProvider {
 }
 
 model FuneralPlan {
-  id                String             @id @default(uuid()) @db.Uuid
-  name              String             @unique
-  description       String
-  price             Decimal            @db.Decimal(10, 2)
-  isPopular         Boolean            @default(false) @map("is_popular")
-  isActive          Boolean            @default(true) @map("is_active")
-  createdAt         DateTime           @default(now()) @map("created_at")
-  updatedAt         DateTime           @default(now()) @map("updated_at")
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String
+  price       Decimal  @db.Decimal(10, 2)
+  isPopular   Boolean  @default(false) @map("is_popular")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @map("updated_at")
 
   quotationRequests QuotationRequest[]
 
@@ -357,219 +415,219 @@ model FuneralPlan {
 }
 
 model QuotationRequest {
-  id            String             @id @default(uuid()) @db.Uuid
-  customerId    String             @map("customer_id") @db.Uuid
-  planId        String             @map("plan_id") @db.Uuid
-  serviceType   String             @map("service_type")
-  location      String
-  estimatedTotal Decimal            @map("estimated_total") @db.Decimal(10, 2)
-  status        QuotationStatus    @default(PENDING)
-  notes         String?
-  createdAt     DateTime           @default(now()) @map("created_at")
-  updatedAt     DateTime           @default(now()) @map("updated_at")
+  id             String          @id @default(uuid()) @db.Uuid
+  customerId     String          @map("customer_id") @db.Uuid
+  planId         String          @map("plan_id") @db.Uuid
+  serviceType    String          @map("service_type")
+  location       String
+  estimatedTotal Decimal         @map("estimated_total") @db.Decimal(10, 2)
+  status         QuotationStatus @default(PENDING)
+  notes          String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @default(now()) @map("updated_at")
 
-  customer      CustomerProfile    @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  plan          FuneralPlan        @relation(fields: [planId], references: [id], onDelete: Restrict)
-  assignments   ProviderAssignment[]
+  customer    CustomerProfile      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  plan        FuneralPlan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  assignments ProviderAssignment[]
 
   @@map("quotation_requests")
 }
 
 model FuneralAssistanceRequest {
-  id                   String              @id @default(uuid()) @db.Uuid
-  customerId           String              @map("customer_id") @db.Uuid
-  requestType          String              @map("request_type")
-  urgencyLevel         String              @map("urgency_level")
-  preferredServiceDate DateTime?           @map("preferred_service_date")
-  serviceLocation      String              @map("service_location")
+  id                   String           @id @default(uuid()) @db.Uuid
+  customerId           String           @map("customer_id") @db.Uuid
+  requestType          String           @map("request_type")
+  urgencyLevel         String           @map("urgency_level")
+  preferredServiceDate DateTime?        @map("preferred_service_date")
+  serviceLocation      String           @map("service_location")
   description          String
-  status               AssistanceStatus    @default(OPEN)
-  createdAt            DateTime            @default(now()) @map("created_at")
-  updatedAt            DateTime            @default(now()) @map("updated_at")
+  status               AssistanceStatus @default(OPEN)
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @default(now()) @map("updated_at")
 
-  customer             CustomerProfile     @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  assignments          ProviderAssignment[]
+  customer    CustomerProfile      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  assignments ProviderAssignment[]
 
   @@map("funeral_assistance_requests")
 }
 
 model ProviderAssignment {
-  id                  String                    @id @default(uuid()) @db.Uuid
-  assignmentType      AssignmentType            @map("assignment_type")
-  providerId          String                    @map("provider_id") @db.Uuid
-  quotationRequestId  String?                   @map("quotation_request_id") @db.Uuid
-  assistanceRequestId String?                   @map("assistance_request_id") @db.Uuid
-  assignedByAdminId   String                    @map("assigned_by_admin_id") @db.Uuid
-  assignmentStatus    AssignmentStatus          @default(ASSIGNED) @map("assignment_status")
+  id                  String           @id @default(uuid()) @db.Uuid
+  assignmentType      AssignmentType   @map("assignment_type")
+  providerId          String           @map("provider_id") @db.Uuid
+  quotationRequestId  String?          @map("quotation_request_id") @db.Uuid
+  assistanceRequestId String?          @map("assistance_request_id") @db.Uuid
+  assignedByAdminId   String           @map("assigned_by_admin_id") @db.Uuid
+  assignmentStatus    AssignmentStatus @default(ASSIGNED) @map("assignment_status")
   notes               String?
-  assignedAt          DateTime                  @default(now()) @map("assigned_at")
-  createdAt           DateTime                  @default(now()) @map("created_at")
-  updatedAt           DateTime                  @default(now()) @map("updated_at")
+  assignedAt          DateTime         @default(now()) @map("assigned_at")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @default(now()) @map("updated_at")
 
-  provider            FuneralServiceProvider    @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  quotationRequest    QuotationRequest?         @relation(fields: [quotationRequestId], references: [id], onDelete: Restrict)
-  assistanceRequest   FuneralAssistanceRequest?  @relation(fields: [assistanceRequestId], references: [id], onDelete: Restrict)
-  assignedByAdmin     Admin                     @relation(fields: [assignedByAdminId], references: [id], onDelete: Restrict)
+  provider          FuneralServiceProvider    @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  quotationRequest  QuotationRequest?         @relation(fields: [quotationRequestId], references: [id], onDelete: Restrict)
+  assistanceRequest FuneralAssistanceRequest? @relation(fields: [assistanceRequestId], references: [id], onDelete: Restrict)
+  assignedByAdmin   Admin                     @relation(fields: [assignedByAdminId], references: [id], onDelete: Restrict)
 
   @@map("provider_assignments")
 }
 
 model Memorial {
-  id                String          @id @default(uuid()) @db.Uuid
-  customerId        String          @map("customer_id") @db.Uuid
+  id                String         @id @default(uuid()) @db.Uuid
+  customerId        String         @map("customer_id") @db.Uuid
   title             String
-  slug              String          @unique
-  deceasedFirstName String          @map("deceased_first_name")
-  deceasedLastName  String          @map("deceased_last_name")
-  dateOfBirth       DateTime?       @map("date_of_birth")
-  dateOfDeath       DateTime?       @map("date_of_death")
-  obituaryText      String?         @map("obituary_text")
+  slug              String         @unique
+  deceasedFirstName String         @map("deceased_first_name")
+  deceasedLastName  String         @map("deceased_last_name")
+  dateOfBirth       DateTime?      @map("date_of_birth")
+  dateOfDeath       DateTime?      @map("date_of_death")
+  obituaryText      String?        @map("obituary_text")
   location          String?
-  isPublic          Boolean         @default(true) @map("is_public")
-  status            MemorialStatus  @default(DRAFT)
-  createdAt         DateTime        @default(now()) @map("created_at")
-  updatedAt         DateTime        @default(now()) @map("updated_at")
+  isPublic          Boolean        @default(true) @map("is_public")
+  status            MemorialStatus @default(DRAFT)
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @default(now()) @map("updated_at")
 
-  customer          CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  media             MemorialMedia[]
-  messages          MemorialMessage[]
-  mediaConsents     MediaConsent[]
+  customer      CustomerProfile   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  media         MemorialMedia[]
+  messages      MemorialMessage[]
+  mediaConsents MediaConsent[]
 
   @@map("memorials")
 }
 
 model MemorialMedia {
-  id                  String          @id @default(uuid()) @db.Uuid
-  memorialId          String          @map("memorial_id") @db.Uuid
-  mediaType           MediaType       @map("media_type")
-  fileUrl             String          @map("file_url")
-  caption             String?
-  uploadedByCustomerId String          @map("uploaded_by_customer_id") @db.Uuid
-  isApproved          Boolean         @default(false) @map("is_approved")
-  consentStatus       ConsentStatus   @default(PENDING) @map("consent_status")
-  createdAt           DateTime        @default(now()) @map("created_at")
-  updatedAt           DateTime        @default(now()) @map("updated_at")
+  id                   String        @id @default(uuid()) @db.Uuid
+  memorialId           String        @map("memorial_id") @db.Uuid
+  mediaType            MediaType     @map("media_type")
+  fileUrl              String        @map("file_url")
+  caption              String?
+  uploadedByCustomerId String        @map("uploaded_by_customer_id") @db.Uuid
+  isApproved           Boolean       @default(false) @map("is_approved")
+  consentStatus        ConsentStatus @default(PENDING) @map("consent_status")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @default(now()) @map("updated_at")
 
-  memorial            Memorial        @relation(fields: [memorialId], references: [id], onDelete: Cascade)
-  uploadedByCustomer  CustomerProfile @relation(fields: [uploadedByCustomerId], references: [id], onDelete: Restrict)
+  memorial           Memorial        @relation(fields: [memorialId], references: [id], onDelete: Cascade)
+  uploadedByCustomer CustomerProfile @relation(fields: [uploadedByCustomerId], references: [id], onDelete: Restrict)
 
   @@map("memorial_media")
 }
 
 model MemorialMessage {
-  id          String      @id @default(uuid()) @db.Uuid
-  memorialId  String      @map("memorial_id") @db.Uuid
-  authorName  String      @map("author_name")
-  authorEmail String?     @map("author_email")
-  messageText String      @map("message_text")
-  isApproved  Boolean     @default(false) @map("is_approved")
-  createdAt   DateTime    @default(now()) @map("created_at")
-  updatedAt   DateTime    @default(now()) @map("updated_at")
+  id          String   @id @default(uuid()) @db.Uuid
+  memorialId  String   @map("memorial_id") @db.Uuid
+  authorName  String   @map("author_name")
+  authorEmail String?  @map("author_email")
+  messageText String   @map("message_text")
+  isApproved  Boolean  @default(false) @map("is_approved")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @map("updated_at")
 
-  memorial    Memorial    @relation(fields: [memorialId], references: [id], onDelete: Cascade)
+  memorial Memorial @relation(fields: [memorialId], references: [id], onDelete: Cascade)
 
   @@map("memorial_messages")
 }
 
 model MediaConsent {
-  id            String          @id @default(uuid()) @db.Uuid
-  customerId    String          @map("customer_id") @db.Uuid
-  memorialId    String?         @map("memorial_id") @db.Uuid
-  consentScope  String          @map("consent_scope")
-  consentStatus ConsentStatus   @default(PENDING) @map("consent_status")
-  grantedAt     DateTime?       @map("granted_at")
-  revokedAt     DateTime?       @map("revoked_at")
+  id            String        @id @default(uuid()) @db.Uuid
+  customerId    String        @map("customer_id") @db.Uuid
+  memorialId    String?       @map("memorial_id") @db.Uuid
+  consentScope  String        @map("consent_scope")
+  consentStatus ConsentStatus @default(PENDING) @map("consent_status")
+  grantedAt     DateTime?     @map("granted_at")
+  revokedAt     DateTime?     @map("revoked_at")
   notes         String?
-  createdAt     DateTime        @default(now()) @map("created_at")
-  updatedAt     DateTime        @default(now()) @map("updated_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @default(now()) @map("updated_at")
 
-  customer      CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  memorial      Memorial?       @relation(fields: [memorialId], references: [id], onDelete: SetNull)
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  memorial Memorial?       @relation(fields: [memorialId], references: [id], onDelete: SetNull)
 
   @@map("media_consents")
 }
 
 model MarketplaceProduct {
-  id            String          @id @default(uuid()) @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
   name          String
   category      String
   description   String
-  price         Decimal         @db.Decimal(10, 2)
-  sku           String          @unique
-  stockQuantity Int             @default(0) @map("stock_quantity")
-  isActive      Boolean         @default(true) @map("is_active")
-  createdAt     DateTime        @default(now()) @map("created_at")
-  updatedAt     DateTime        @default(now()) @map("updated_at")
+  price         Decimal  @db.Decimal(10, 2)
+  sku           String   @unique
+  stockQuantity Int      @default(0) @map("stock_quantity")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @default(now()) @map("updated_at")
 
-  orderItems    OrderItem[]
+  orderItems OrderItem[]
 
   @@map("marketplace_products")
 }
 
 model MarketplaceOrder {
-  id              String          @id @default(uuid()) @db.Uuid
-  customerId      String          @map("customer_id") @db.Uuid
-  status          OrderStatus     @default(PENDING)
-  shippingAddress String?         @map("shipping_address")
-  orderNotes      String?         @map("order_notes")
-  totalAmount     Decimal         @default(0) @map("total_amount") @db.Decimal(10, 2)
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @default(now()) @map("updated_at")
+  id              String      @id @default(uuid()) @db.Uuid
+  customerId      String      @map("customer_id") @db.Uuid
+  status          OrderStatus @default(PENDING)
+  shippingAddress String?     @map("shipping_address")
+  orderNotes      String?     @map("order_notes")
+  totalAmount     Decimal     @default(0) @map("total_amount") @db.Decimal(10, 2)
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @default(now()) @map("updated_at")
 
-  customer        CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  items           OrderItem[]
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
 
   @@map("marketplace_orders")
 }
 
 model OrderItem {
-  id        String             @id @default(uuid()) @db.Uuid
-  orderId   String             @map("order_id") @db.Uuid
-  productId String             @map("product_id") @db.Uuid
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
   quantity  Int
-  unitPrice Decimal            @map("unit_price") @db.Decimal(10, 2)
-  lineTotal Decimal            @map("line_total") @db.Decimal(10, 2)
-  createdAt DateTime           @default(now()) @map("created_at")
+  unitPrice Decimal  @map("unit_price") @db.Decimal(10, 2)
+  lineTotal Decimal  @map("line_total") @db.Decimal(10, 2)
+  createdAt DateTime @default(now()) @map("created_at")
 
-  order     MarketplaceOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product   MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  order   MarketplaceOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product MarketplaceProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@map("order_items")
 }
 
 model AuditLog {
-  id          String          @id @default(uuid()) @db.Uuid
-  actorUserId String?         @map("actor_user_id") @db.Uuid
-  actorAdminId String?        @map("actor_admin_id") @db.Uuid
-  entityType  String          @map("entity_type")
-  entityId    String?         @map("entity_id") @db.Uuid
-  actionType  AuditActionType @map("action_type")
-  detailsJson Json?           @map("details_json")
-  ipAddress   String?         @map("ip_address")
-  createdAt   DateTime        @default(now()) @map("created_at")
+  id           String          @id @default(uuid()) @db.Uuid
+  actorUserId  String?         @map("actor_user_id") @db.Uuid
+  actorAdminId String?         @map("actor_admin_id") @db.Uuid
+  entityType   String          @map("entity_type")
+  entityId     String?         @map("entity_id") @db.Uuid
+  actionType   AuditActionType @map("action_type")
+  detailsJson  Json?           @map("details_json")
+  ipAddress    String?         @map("ip_address")
+  createdAt    DateTime        @default(now()) @map("created_at")
 
-  actorUser   User?           @relation("AuditLogActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
-  actorAdmin  Admin?          @relation(fields: [actorAdminId], references: [id], onDelete: SetNull)
+  actorUser  User?  @relation("AuditLogActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorAdmin Admin? @relation(fields: [actorAdminId], references: [id], onDelete: SetNull)
 
   @@map("audit_logs")
 }
 
 model Cemetery {
-  id           String         @id @default(uuid()) @db.Uuid
+  id           String   @id @default(uuid()) @db.Uuid
   name         String
-  addressLine1 String         @map("address_line_1")
-  addressLine2 String?        @map("address_line_2")
+  addressLine1 String   @map("address_line_1")
+  addressLine2 String?  @map("address_line_2")
   city         String
   province     String
   country      String
-  latitude     Decimal        @db.Decimal(9, 6)
-  longitude    Decimal        @db.Decimal(9, 6)
-  contactPhone String?        @map("contact_phone")
-  contactEmail String?        @map("contact_email")
+  latitude     Decimal  @db.Decimal(9, 6)
+  longitude    Decimal  @db.Decimal(9, 6)
+  contactPhone String?  @map("contact_phone")
+  contactEmail String?  @map("contact_email")
   description  String?
-  isActive     Boolean        @default(true) @map("is_active")
-  createdAt    DateTime       @default(now()) @map("created_at")
-  updatedAt    DateTime       @default(now()) @map("updated_at")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @map("updated_at")
 
   graveSections GraveSection[]
   burialRecords BurialRecord[]
@@ -578,38 +636,38 @@ model Cemetery {
 }
 
 model GraveSection {
-  id              String        @id @default(uuid()) @db.Uuid
-  cemeteryId      String        @map("cemetery_id") @db.Uuid
-  sectionName     String        @map("section_name")
-  sectionCode     String        @map("section_code")
+  id              String   @id @default(uuid()) @db.Uuid
+  cemeteryId      String   @map("cemetery_id") @db.Uuid
+  sectionName     String   @map("section_name")
+  sectionCode     String   @map("section_code")
   description     String?
-  totalGraves     Int?          @map("total_graves")
-  availableGraves Int?          @map("available_graves")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @default(now()) @map("updated_at")
+  totalGraves     Int?     @map("total_graves")
+  availableGraves Int?     @map("available_graves")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @default(now()) @map("updated_at")
 
-  cemetery        Cemetery      @relation(fields: [cemeteryId], references: [id], onDelete: Restrict)
-  burialRecords   BurialRecord[]
+  cemetery      Cemetery       @relation(fields: [cemeteryId], references: [id], onDelete: Restrict)
+  burialRecords BurialRecord[]
 
   @@unique([cemeteryId, sectionCode])
   @@map("grave_sections")
 }
 
 model BurialRecord {
-  id                String       @id @default(uuid()) @db.Uuid
-  cemeteryId        String       @map("cemetery_id") @db.Uuid
-  graveSectionId    String       @map("grave_section_id") @db.Uuid
-  deceasedFirstName String       @map("deceased_first_name")
-  deceasedLastName  String       @map("deceased_last_name")
-  burialDate        DateTime?    @map("burial_date")
-  plotNumber        String?      @map("plot_number")
-  graveNumber       String?      @map("grave_number")
-  memorialNote      String?      @map("memorial_note")
-  createdAt         DateTime     @default(now()) @map("created_at")
-  updatedAt         DateTime     @default(now()) @map("updated_at")
+  id                String    @id @default(uuid()) @db.Uuid
+  cemeteryId        String    @map("cemetery_id") @db.Uuid
+  graveSectionId    String    @map("grave_section_id") @db.Uuid
+  deceasedFirstName String    @map("deceased_first_name")
+  deceasedLastName  String    @map("deceased_last_name")
+  burialDate        DateTime? @map("burial_date")
+  plotNumber        String?   @map("plot_number")
+  graveNumber       String?   @map("grave_number")
+  memorialNote      String?   @map("memorial_note")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @default(now()) @map("updated_at")
 
-  cemetery          Cemetery     @relation(fields: [cemeteryId], references: [id], onDelete: Restrict)
-  graveSection      GraveSection @relation(fields: [graveSectionId], references: [id], onDelete: Restrict)
+  cemetery     Cemetery     @relation(fields: [cemeteryId], references: [id], onDelete: Restrict)
+  graveSection GraveSection @relation(fields: [graveSectionId], references: [id], onDelete: Restrict)
 
   @@map("burial_records")
 }
@@ -635,7 +693,7 @@ model AlertOutbox {
   id                String            @id @default(uuid()) @db.Uuid
   channel           AlertChannel
   event             String
-  recipient         String            // E.164
+  recipient         String // E.164
   templateId        String            @map("template_id")
   body              String
   params            String[]
@@ -763,23 +821,23 @@ model OtpChallenge {
 
 /// Current policy data imported by Fidelity administrators from a validated workbook.
 model PolicyRecord {
-  policyNumber         String             @id @map("policy_number")
-  holderName           String             @map("holder_name")
-  phoneNumber          String             @map("phone_number")
-  status               PolicyRecordStatus
-  planName             String             @map("plan_name")
-  coverAmount          Decimal            @map("cover_amount") @db.Decimal(12, 2)
-  monthlyPremium       Decimal            @map("monthly_premium") @db.Decimal(12, 2)
-  startDate            DateTime           @map("start_date") @db.Date
-  monthsPaid           Int                @map("months_paid")
-  waitingPeriodMonths  Int                @map("waiting_period_months")
-  sourceBatchId        String             @map("source_batch_id") @db.Uuid
-  importedAt           DateTime           @default(now()) @map("imported_at")
-  updatedAt            DateTime           @updatedAt @map("updated_at")
+  policyNumber        String             @id @map("policy_number")
+  holderName          String             @map("holder_name")
+  phoneNumber         String             @map("phone_number")
+  status              PolicyRecordStatus
+  planName            String             @map("plan_name")
+  coverAmount         Decimal            @map("cover_amount") @db.Decimal(12, 2)
+  monthlyPremium      Decimal            @map("monthly_premium") @db.Decimal(12, 2)
+  startDate           DateTime           @map("start_date") @db.Date
+  monthsPaid          Int                @map("months_paid")
+  waitingPeriodMonths Int                @map("waiting_period_months")
+  sourceBatchId       String             @map("source_batch_id") @db.Uuid
+  importedAt          DateTime           @default(now()) @map("imported_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
 
-  sourceBatch          PolicyImportBatch  @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
-  members              PolicyCoveredMember[]
-  funeralCases         FuneralCase[]
+  sourceBatch  PolicyImportBatch     @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  members      PolicyCoveredMember[]
+  funeralCases FuneralCase[]
 
   @@index([phoneNumber])
   @@map("policy_records")
@@ -787,37 +845,41 @@ model PolicyRecord {
 
 /// Server-authoritative intake and case coordination record.
 model FuneralCase {
-  id                    String               @id @default(uuid()) @db.Uuid
-  reference             String               @unique
-  caseType              FuneralCaseType      @map("case_type")
-  status                FuneralCaseStatus    @default(NEW)
-  reporterUserId        String               @map("reporter_user_id") @db.Uuid
-  reporterName          String               @map("reporter_name")
-  contactPhone          String               @map("contact_phone")
-  deceasedName          String?              @map("deceased_name")
-  dateOfDeath           DateTime?            @map("date_of_death") @db.Date
-  serviceLocation       String?              @map("service_location")
-  funeralAt             DateTime?            @map("funeral_at")
-  funeralLocation       String?              @map("funeral_location")
-  requestedPlan         String?              @map("requested_plan")
-  applicationChannel    String?              @map("application_channel")
+  id                   String               @id @default(uuid()) @db.Uuid
+  reference            String               @unique
+  caseType             FuneralCaseType      @map("case_type")
+  status               FuneralCaseStatus    @default(NEW)
+  reporterUserId       String               @map("reporter_user_id") @db.Uuid
+  reporterName         String               @map("reporter_name")
+  contactPhone         String               @map("contact_phone")
+  deceasedName         String?              @map("deceased_name")
+  dateOfDeath          DateTime?            @map("date_of_death") @db.Date
+  serviceLocation      String?              @map("service_location")
+  funeralAt            DateTime?            @map("funeral_at")
+  funeralLocation      String?              @map("funeral_location")
+  requestedPlan        String?              @map("requested_plan")
+  applicationChannel   String?              @map("application_channel")
   applicationLocation  String?              @map("application_location")
-  requestedServices     String[]             @default([]) @map("requested_services")
-  policyNumber          String?              @map("policy_number")
-  coverageReviewStatus  CoverageReviewStatus @default(NOT_APPLICABLE) @map("coverage_review_status")
-  assignedStaffUserId   String?              @map("assigned_staff_user_id") @db.Uuid
-  whatsappConsentAt     DateTime?            @map("whatsapp_consent_at")
-  branchId              String?              @map("branch_id") @db.Uuid
-  createdAt             DateTime             @default(now()) @map("created_at")
-  updatedAt             DateTime             @updatedAt @map("updated_at")
+  requestedServices    String[]             @default([]) @map("requested_services")
+  policyNumber         String?              @map("policy_number")
+  coverageReviewStatus CoverageReviewStatus @default(NOT_APPLICABLE) @map("coverage_review_status")
+  assignedStaffUserId  String?              @map("assigned_staff_user_id") @db.Uuid
+  whatsappConsentAt    DateTime?            @map("whatsapp_consent_at")
+  branchId             String?              @map("branch_id") @db.Uuid
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
 
-  branch                Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  reporter              User                 @relation("FuneralCaseReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
-  assignedStaff         User?                @relation("FuneralCaseAssignee", fields: [assignedStaffUserId], references: [id], onDelete: SetNull)
-  policy                PolicyRecord?        @relation(fields: [policyNumber], references: [policyNumber], onDelete: Restrict)
-  whatsappGroup         WhatsAppCaseGroup?
-  whatsappParticipants  WhatsAppCaseParticipant[]
-  livestream            FuneralLivestream?
+  branch               Branch?                        @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  reporter             User                           @relation("FuneralCaseReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  assignedStaff        User?                          @relation("FuneralCaseAssignee", fields: [assignedStaffUserId], references: [id], onDelete: SetNull)
+  policy               PolicyRecord?                  @relation(fields: [policyNumber], references: [policyNumber], onDelete: Restrict)
+  whatsappGroup        WhatsAppCaseGroup?
+  whatsappParticipants WhatsAppCaseParticipant[]
+  livestream           FuneralLivestream?
+  resourceAssignment   FuneralCaseResourceAssignment?
+  tasks                FuneralCaseTask[]
+  stockMovements       FuneralStockMovement[]
+  issueRecords         FuneralIssueRecord[]
 
   @@index([reporterUserId, createdAt])
   @@index([status, createdAt])
@@ -852,18 +914,289 @@ model FuneralLivestream {
   @@map("funeral_livestreams")
 }
 
-model WhatsAppCaseGroup {
-  id          String                  @id @default(uuid()) @db.Uuid
-  caseId      String                  @unique @map("case_id") @db.Uuid
-  status      WhatsAppCaseGroupStatus @default(PENDING)
-  groupJid    String?                 @unique @map("group_jid")
-  groupName   String                  @map("group_name")
-  error       String?
-  solutionsDescriptionNextAttemptAt DateTime? @map("solutions_description_next_attempt_at")
-  createdAt   DateTime                @default(now()) @map("created_at")
-  updatedAt   DateTime                @updatedAt @map("updated_at")
+model FuneralCaseTask {
+  id               String                @id @default(uuid()) @db.Uuid
+  code             String                @unique
+  caseId           String                @map("case_id") @db.Uuid
+  assignedToUserId String                @map("assigned_to_user_id") @db.Uuid
+  createdByUserId  String                @map("created_by_user_id") @db.Uuid
+  title            String
+  description      String?
+  priority         String                @default("NORMAL")
+  status           FuneralCaseTaskStatus @default(ASSIGNED)
+  dueAt            DateTime?             @map("due_at")
+  completedAt      DateTime?             @map("completed_at")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
 
-  funeralCase FuneralCase              @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  case     FuneralCase             @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  assignee User                    @relation("FuneralCaseTaskAssignee", fields: [assignedToUserId], references: [id], onDelete: Restrict)
+  creator  User                    @relation("FuneralCaseTaskCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updates  FuneralCaseTaskUpdate[]
+
+  @@index([assignedToUserId, status, dueAt])
+  @@index([caseId, createdAt])
+  @@map("funeral_case_tasks")
+}
+
+model FuneralCaseTaskUpdate {
+  id          String                @id @default(uuid()) @db.Uuid
+  taskId      String                @map("task_id") @db.Uuid
+  actorUserId String?               @map("actor_user_id") @db.Uuid
+  source      String
+  status      FuneralCaseTaskStatus
+  note        String?
+  createdAt   DateTime              @default(now()) @map("created_at")
+
+  task  FuneralCaseTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User?           @relation("FuneralCaseTaskUpdateActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("funeral_case_task_updates")
+}
+
+model FuneralAsset {
+  id                   String                       @id @default(uuid()) @db.Uuid
+  assetCode            String                       @unique @map("asset_code")
+  name                 String
+  category             String
+  itemType             String                       @default("Asset") @map("item_type")
+  status               FuneralAssetStatus           @default(ACTIVE)
+  description          String?
+  department           String?
+  acquisitionDate      DateTime?                    @map("acquisition_date") @db.Date
+  unitCost             Decimal                      @default(0) @map("unit_cost") @db.Decimal(15, 2)
+  acquisitionCost      Decimal                      @default(0) @map("acquisition_cost") @db.Decimal(15, 2)
+  usefulLifeYears      Int                          @default(0) @map("useful_life_years")
+  quantityExpected     Int?                         @map("quantity_expected")
+  quantityDelivered    Int                          @default(0) @map("quantity_delivered")
+  supplierName         String?                      @map("supplier_name")
+  deliveryNoteNumber   String?                      @map("delivery_note_number")
+  invoiceNumber        String?                      @map("invoice_number")
+  procurementReference String?                      @map("procurement_reference")
+  inspectionStatus     FuneralAssetInspectionStatus @default(PENDING_INSPECTION) @map("inspection_status")
+  technicianName       String?                      @map("technician_name")
+  inspectionDate       DateTime?                    @map("inspection_date") @db.Date
+  inspectionNotes      String?                      @map("inspection_notes")
+  qualityTestPassed    Boolean                      @default(false) @map("quality_test_passed")
+  approvalDocument1    String?                      @map("approval_document_1")
+  approvalDocument2    String?                      @map("approval_document_2")
+  approvalDocument3    String?                      @map("approval_document_3")
+  isCleared            Boolean                      @default(false) @map("is_cleared")
+  createdAt            DateTime                     @default(now()) @map("created_at")
+  updatedAt            DateTime                     @updatedAt @map("updated_at")
+
+  caseAssignments FuneralCaseResourceAssignment[] @relation("CaseAssignedVehicle")
+  serialNumbers   FuneralAssetSerialNumber[]
+  maintenanceLogs FuneralAssetMaintenance[]
+  custodyHistory  FuneralAssetCustody[]
+  documents       FuneralAssetDocument[]
+  goodsReceived   FuneralGoodsReceivedEntry[]
+  issueRecords    FuneralIssueRecord[]
+
+  @@index([category, status])
+  @@index([itemType, status])
+  @@map("funeral_assets")
+}
+
+model FuneralInventoryItem {
+  id             String                   @id @default(uuid()) @db.Uuid
+  itemCode       String                   @unique @map("item_code")
+  name           String
+  category       FuneralInventoryCategory
+  unit           String                   @default("each")
+  quantityOnHand Int                      @default(0) @map("quantity_on_hand")
+  reorderLevel   Int                      @default(0) @map("reorder_level")
+  status         FuneralInventoryStatus   @default(ACTIVE)
+  description    String?
+  locationBin    String?                  @map("location_bin")
+  supplierName   String?                  @map("supplier_name")
+  unitCost       Decimal                  @default(0) @map("unit_cost") @db.Decimal(15, 2)
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @updatedAt @map("updated_at")
+
+  caseAssignments FuneralCaseResourceAssignment[] @relation("CaseAssignedCoffin")
+  movements       FuneralStockMovement[]
+  goodsReceived   FuneralGoodsReceivedEntry[]
+  issueRecords    FuneralIssueRecord[]
+
+  @@index([category, status])
+  @@map("funeral_inventory_items")
+}
+
+model FuneralAssetSerialNumber {
+  id           String                   @id @default(uuid()) @db.Uuid
+  assetId      String                   @map("asset_id") @db.Uuid
+  serialNumber String                   @map("serial_number")
+  barcode      String?
+  status       FuneralAssetSerialStatus @default(ACTIVE)
+  custodian    String?
+  location     String?
+  notes        String?
+  createdAt    DateTime                 @default(now()) @map("created_at")
+  updatedAt    DateTime                 @updatedAt @map("updated_at")
+
+  asset FuneralAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, serialNumber])
+  @@index([status, location])
+  @@map("funeral_asset_serial_numbers")
+}
+
+model FuneralAssetMaintenance {
+  id          String                        @id @default(uuid()) @db.Uuid
+  assetId     String                        @map("asset_id") @db.Uuid
+  description String
+  scheduledAt DateTime                      @map("scheduled_at") @db.Date
+  performedAt DateTime?                     @map("performed_at") @db.Date
+  cost        Decimal                       @default(0) @db.Decimal(15, 2)
+  status      FuneralAssetMaintenanceStatus @default(SCHEDULED)
+  performedBy String?                       @map("performed_by")
+  createdAt   DateTime                      @default(now()) @map("created_at")
+
+  asset FuneralAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, scheduledAt])
+  @@map("funeral_asset_maintenance")
+}
+
+model FuneralAssetCustody {
+  id         String    @id @default(uuid()) @db.Uuid
+  assetId    String    @map("asset_id") @db.Uuid
+  custodian  String
+  issueDate  DateTime  @map("issue_date") @db.Date
+  returnDate DateTime? @map("return_date") @db.Date
+  location   String?
+  notes      String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  asset FuneralAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, issueDate])
+  @@map("funeral_asset_custody")
+}
+
+model FuneralAssetDocument {
+  id           String   @id @default(uuid()) @db.Uuid
+  assetId      String   @map("asset_id") @db.Uuid
+  documentType String   @map("document_type")
+  title        String
+  reference    String?
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  asset FuneralAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, createdAt])
+  @@map("funeral_asset_documents")
+}
+
+model FuneralGoodsReceivedEntry {
+  id               String   @id @default(uuid()) @db.Uuid
+  entryNumber      String   @unique @map("entry_number")
+  receivedAt       DateTime @map("received_at") @db.Date
+  goodsReceived    String   @map("goods_received")
+  supplier         String
+  quantity         Int
+  quantityExpected Int?     @map("quantity_expected")
+  outstanding      Int      @default(0)
+  purchaseOrder    String   @map("purchase_order")
+  binLocation      String?  @map("bin_location")
+  receiver         String
+  checker          String
+  crossReference   String?  @map("cross_reference")
+  remarks          String?
+  assetId          String?  @map("asset_id") @db.Uuid
+  inventoryItemId  String?  @map("inventory_item_id") @db.Uuid
+  createdByUserId  String?  @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  asset         FuneralAsset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  inventoryItem FuneralInventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+
+  @@index([receivedAt, supplier])
+  @@map("funeral_goods_received_entries")
+}
+
+model FuneralStockMovement {
+  id              String                   @id @default(uuid()) @db.Uuid
+  inventoryItemId String                   @map("inventory_item_id") @db.Uuid
+  movementType    FuneralStockMovementType @map("movement_type")
+  quantity        Int
+  occurredAt      DateTime                 @map("occurred_at") @db.Date
+  reference       String?
+  fromTo          String?                  @map("from_to")
+  remarks         String?
+  caseId          String?                  @map("case_id") @db.Uuid
+  actorUserId     String?                  @map("actor_user_id") @db.Uuid
+  createdAt       DateTime                 @default(now()) @map("created_at")
+
+  inventoryItem FuneralInventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  funeralCase   FuneralCase?         @relation(fields: [caseId], references: [id], onDelete: SetNull)
+
+  @@index([inventoryItemId, occurredAt])
+  @@index([movementType, occurredAt])
+  @@map("funeral_stock_movements")
+}
+
+model FuneralIssueRecord {
+  id                 String    @id @default(uuid()) @db.Uuid
+  entryNumber        String    @unique @map("entry_number")
+  issuedAt           DateTime  @map("issued_at") @db.Date
+  urgency            String    @default("NORMAL")
+  targetDate         DateTime? @map("target_date") @db.Date
+  itemDescription    String    @map("item_description")
+  quantity           Int
+  requestingLocation String    @map("requesting_location")
+  locationReference  String?   @map("location_reference")
+  itemClass          String?   @map("item_class")
+  issuer             String
+  receiverDetails    String    @map("receiver_details")
+  remarks            String?
+  assetId            String?   @map("asset_id") @db.Uuid
+  inventoryItemId    String?   @map("inventory_item_id") @db.Uuid
+  caseId             String?   @map("case_id") @db.Uuid
+  createdByUserId    String?   @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  asset         FuneralAsset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  inventoryItem FuneralInventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+  funeralCase   FuneralCase?          @relation(fields: [caseId], references: [id], onDelete: SetNull)
+
+  @@index([issuedAt, urgency])
+  @@map("funeral_issue_records")
+}
+
+model FuneralCaseResourceAssignment {
+  id                    String   @id @default(uuid()) @db.Uuid
+  caseId                String   @unique @map("case_id") @db.Uuid
+  driverName            String?  @map("driver_name")
+  vehicleAssetId        String?  @map("vehicle_asset_id") @db.Uuid
+  coffinInventoryItemId String?  @map("coffin_inventory_item_id") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  funeralCase FuneralCase           @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  vehicle     FuneralAsset?         @relation("CaseAssignedVehicle", fields: [vehicleAssetId], references: [id], onDelete: Restrict)
+  coffin      FuneralInventoryItem? @relation("CaseAssignedCoffin", fields: [coffinInventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([vehicleAssetId])
+  @@index([coffinInventoryItemId])
+  @@map("funeral_case_resource_assignments")
+}
+
+model WhatsAppCaseGroup {
+  id        String                  @id @default(uuid()) @db.Uuid
+  caseId    String                  @unique @map("case_id") @db.Uuid
+  status    WhatsAppCaseGroupStatus @default(PENDING)
+  groupJid  String?                 @unique @map("group_jid")
+  groupName String                  @map("group_name")
+  error                             String?
+  solutionsDescriptionNextAttemptAt DateTime?               @map("solutions_description_next_attempt_at")
+  createdAt                         DateTime                @default(now()) @map("created_at")
+  updatedAt DateTime                @updatedAt @map("updated_at")
+
+  funeralCase  FuneralCase               @relation(fields: [caseId], references: [id], onDelete: Cascade)
   participants WhatsAppCaseParticipant[]
 
   @@index([status, updatedAt])
@@ -872,23 +1205,23 @@ model WhatsAppCaseGroup {
 }
 
 model WhatsAppCaseParticipant {
-  id                 String                       @id @default(uuid()) @db.Uuid
-  caseId             String                       @map("case_id") @db.Uuid
-  groupId            String?                      @map("group_id") @db.Uuid
-  phoneNumber        String                       @map("phone_number")
-  displayName        String                       @map("display_name")
-  relationship       String?
-  participantType    WhatsAppCaseParticipantType  @map("participant_type")
-  consentAt          DateTime?                    @map("consent_at")
-  addedAt            DateTime?                    @map("added_at")
-  removedAt          DateTime?                    @map("removed_at")
-  addedByUserId      String?                      @map("added_by_user_id") @db.Uuid
-  createdAt          DateTime                     @default(now()) @map("created_at")
-  updatedAt          DateTime                     @updatedAt @map("updated_at")
+  id              String                      @id @default(uuid()) @db.Uuid
+  caseId          String                      @map("case_id") @db.Uuid
+  groupId         String?                     @map("group_id") @db.Uuid
+  phoneNumber     String                      @map("phone_number")
+  displayName     String                      @map("display_name")
+  relationship    String?
+  participantType WhatsAppCaseParticipantType @map("participant_type")
+  consentAt       DateTime?                   @map("consent_at")
+  addedAt         DateTime?                   @map("added_at")
+  removedAt       DateTime?                   @map("removed_at")
+  addedByUserId   String?                     @map("added_by_user_id") @db.Uuid
+  createdAt       DateTime                    @default(now()) @map("created_at")
+  updatedAt       DateTime                    @updatedAt @map("updated_at")
 
-  funeralCase        FuneralCase                  @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  group              WhatsAppCaseGroup?           @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  addedBy            User?                        @relation("WhatsAppParticipantAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
+  funeralCase FuneralCase        @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  group       WhatsAppCaseGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  addedBy     User?              @relation("WhatsAppParticipantAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
 
   @@unique([caseId, phoneNumber])
   @@index([groupId])
@@ -897,13 +1230,13 @@ model WhatsAppCaseParticipant {
 }
 
 model PolicyCoveredMember {
-  id              String       @id @default(uuid()) @db.Uuid
-  policyNumber    String       @map("policy_number")
-  name            String
-  relationship    String
-  share           Decimal?     @db.Decimal(5, 2)
+  id           String   @id @default(uuid()) @db.Uuid
+  policyNumber String   @map("policy_number")
+  name         String
+  relationship String
+  share        Decimal? @db.Decimal(5, 2)
 
-  policy          PolicyRecord @relation(fields: [policyNumber], references: [policyNumber], onDelete: Cascade)
+  policy PolicyRecord @relation(fields: [policyNumber], references: [policyNumber], onDelete: Cascade)
 
   @@unique([policyNumber, name])
   @@map("policy_covered_members")
@@ -911,21 +1244,21 @@ model PolicyCoveredMember {
 
 /// Staged preview payload; applying a batch is a separate, audited action.
 model PolicyImportBatch {
-  id                String         @id @default(uuid()) @db.Uuid
-  uploadedByUserId  String         @map("uploaded_by_user_id") @db.Uuid
-  fileName          String         @map("file_name")
-  layout            String
-  rowsRead          Int            @map("rows_read")
-  policiesAdded     Int            @map("policies_added")
-  policiesUpdated   Int            @map("policies_updated")
-  payload           Json
-  status            String         @default("PREVIEW")
-  expiresAt         DateTime       @map("expires_at")
-  committedAt       DateTime?      @map("committed_at")
-  createdAt         DateTime       @default(now()) @map("created_at")
+  id               String    @id @default(uuid()) @db.Uuid
+  uploadedByUserId String    @map("uploaded_by_user_id") @db.Uuid
+  fileName         String    @map("file_name")
+  layout           String
+  rowsRead         Int       @map("rows_read")
+  policiesAdded    Int       @map("policies_added")
+  policiesUpdated  Int       @map("policies_updated")
+  payload          Json
+  status           String    @default("PREVIEW")
+  expiresAt        DateTime  @map("expires_at")
+  committedAt      DateTime? @map("committed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
 
-  uploadedBy        User           @relation(fields: [uploadedByUserId], references: [id], onDelete: Restrict)
-  policies          PolicyRecord[]
+  uploadedBy User           @relation(fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  policies   PolicyRecord[]
 
   @@index([uploadedByUserId, createdAt])
   @@index([status, expiresAt])

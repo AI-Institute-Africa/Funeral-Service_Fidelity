@@ -51,6 +51,9 @@ describe('funeral operations navigation', () => {
     for (const section of ['exhumations', 'tokens', 'wallet']) {
       expect(page).toContain(`href="${paths.portalOperations}?section=${section}"`)
     }
+    expect(page).toContain(`href="${paths.portalTasks}"`)
+    expect(page).toContain(`href="${paths.portalStaff}"`)
+    expect(page).toContain(`href="${paths.portalFleet}"`)
     expect(page).toContain('<option value="cash-walk-in" selected="">Cash walk-ins</option>')
     expect(page).not.toContain('aria-label="Operations modules"')
   })

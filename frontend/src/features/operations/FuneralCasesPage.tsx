@@ -328,6 +328,26 @@ function FuneralCasesPage() {
                   </ol>
                 </section>
 
+                {item.tasks?.length ? <section className="cases__group cases__customer-tasks" aria-label="Staff task progress">
+                  <div className="cases__task-heading">
+                    <div><h3>Fidelity team task updates</h3><p className="muted">Progress shared by your assigned care team.</p></div>
+                    <span>{item.tasks.filter((task) => task.status === 'COMPLETED').length} of {item.tasks.length} complete</span>
+                  </div>
+                  <ol className="cases__tasks">
+                    {item.tasks.map((task) => (
+                      <li key={task.id}>
+                        <div className="cases__task-title">
+                          <div><strong>{task.title}</strong><small>Updated {new Date(task.updatedAt).toLocaleString('en-GB')}</small></div>
+                          <span className={`cases__task-status cases__task-status--${task.status.toLowerCase()}`}>
+                            {task.status === 'BLOCKED' ? 'needs attention' : task.status.replaceAll('_', ' ').toLowerCase()}
+                          </span>
+                        </div>
+                        {task.dueAt && <small className="muted">Target: {new Date(task.dueAt).toLocaleString('en-GB')}</small>}
+                      </li>
+                    ))}
+                  </ol>
+                </section> : null}
+
                 {/* Required Documents: Burial Order & Police Clearance */}
                 <section style={{ marginTop: '1rem', padding: '1rem', borderRadius: '10px', background: '#fffbeb', border: '1px solid #fde68a' }} aria-label="Required funeral documents">
                   <h3 style={{ margin: '0 0 0.5rem', fontSize: '1rem' }}>Required Documents (Burial Order &amp; Police Clearance)</h3>

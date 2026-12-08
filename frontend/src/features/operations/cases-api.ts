@@ -1,5 +1,6 @@
-import { get, post } from '@/lib/http'
+import { get, patch, post } from '@/lib/http'
 import type { CaseStage } from './data'
+import type { CaseResources } from './resource-api'
 
 export type CaseDocumentRecord = {
   id: string
@@ -35,6 +36,52 @@ export type CoordinatorLivestream = LivestreamCoverage & {
   noticeError: string | null
 }
 
+export type CaseTaskStatus = 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'BLOCKED'
+
+export type CaseTaskSummary = {
+  id: string
+  code: string
+  title: string
+  status: CaseTaskStatus
+  dueAt: string | null
+  completedAt: string | null
+  updatedAt: string
+  description?: string | null
+  priority?: 'NORMAL' | 'HIGH' | 'URGENT'
+  createdAt?: string
+  assignedTo?: { id: string; name: string; jobTitle?: string | null; phoneNumber: string | null }
+  updates?: {
+    id: string
+    status: CaseTaskStatus
+    source: string
+    note: string | null
+    createdAt: string
+    author: string
+  }[]
+}
+
+export type CaseTaskRecord = CaseTaskSummary & {
+  caseId: string
+  caseReference: string
+  description: string | null
+  priority: 'NORMAL' | 'HIGH' | 'URGENT'
+  createdAt: string
+  assignedTo: { id: string; name: string; jobTitle?: string | null; phoneNumber: string | null }
+  updates: {
+    id: string
+    status: CaseTaskStatus
+    source: string
+    note: string | null
+    createdAt: string
+    author: string
+  }[]
+}
+
+export type TaskNotification = {
+  staff: { status: 'sent' | 'failed' | 'skipped'; detail?: string }
+  group: { status: 'sent' | 'failed' | 'skipped'; detail?: string }
+}
+
 export type FuneralCaseRecord = {
   id: string
   reference: string
@@ -60,11 +107,13 @@ export type FuneralCaseRecord = {
   documents?: CaseDocumentRecord[]
   trackingEvents?: TrackingEventRecord[]
   livestream?: LivestreamCoverage | null
+  tasks?: CaseTaskSummary[] | CaseTaskRecord[]
   whatsappGroup: {
     status: string
     error: string | null
     participants: { name: string; phoneNumber: string; role: string; added: boolean; relationship: string | null }[]
   } | null
+  resources?: CaseResources
 }
 
 export type FuneralCaseInput = {
@@ -90,11 +139,29 @@ export type CaseStaff = { id: string; name: string; jobTitle?: string; phoneNumb
 export const getMyFuneralCases = () => get<FuneralCaseRecord[]>('/me/funeral-cases')
 export const getAdminFuneralCases = () => get<FuneralCaseRecord[]>('/admin/funeral-cases')
 export const getCaseStaff = () => get<CaseStaff[]>('/admin/funeral-cases/staff')
+export const getMyFuneralTasks = () => get<CaseTaskRecord[]>('/me/funeral-tasks')
 export const submitFuneralCase = (input: FuneralCaseInput) => post<FuneralCaseRecord>('/me/funeral-cases', input)
 export const assignFuneralCase = (caseId: string, staffUserId: string) =>
   post<FuneralCaseRecord>(`/admin/funeral-cases/${encodeURIComponent(caseId)}/assign`, { staffUserId })
 export const retryCaseWhatsAppGroup = (caseId: string) =>
   post<{ status: string; error: string | null }>(`/admin/funeral-cases/${encodeURIComponent(caseId)}/whatsapp/retry`, {})
+export const assignFuneralTask = (caseId: string, input: {
+  assignedStaffUserId: string
+  title: string
+  description?: string
+  priority: 'NORMAL' | 'HIGH' | 'URGENT'
+  dueAt?: string
+}) => post<{ task: CaseTaskRecord; notification: TaskNotification }>(
+  `/admin/funeral-cases/${encodeURIComponent(caseId)}/tasks`,
+  input,
+)
+export const updateMyFuneralTask = (taskId: string, input: {
+  status: Exclude<CaseTaskStatus, 'ASSIGNED'>
+  note?: string
+}) => patch<{ task: CaseTaskRecord; notification: TaskNotification }>(
+  `/me/funeral-tasks/${encodeURIComponent(taskId)}`,
+  input,
+)
 export const inviteCaseRelative = (caseId: string, input: { name: string; relationship: string; phoneNumber: string; confirmsConsent: true }) =>
   post<{ status: string }>(`/me/funeral-cases/${encodeURIComponent(caseId)}/participants`, input)
 

@@ -31,6 +31,10 @@ const PortalUsersPage = lazy(() => import('@/features/admin/UsersPage'))
 const PortalAuditPage = lazy(() => import('@/features/admin/AuditPage'))
 const PortalFuneralCasesPage = lazy(() => import('@/features/operations/AdminCasesPage'))
 const FuneralFeedbackPage = lazy(() => import('@/features/funeral-feedback/FuneralFeedbackPage'))
+const PortalAssetsInventoryPage = lazy(() => import('@/features/operations/AssetInventoryPage'))
+const PortalFleetPage = lazy(() => import('@/features/operations/FleetManagementPage'))
+const PortalMyTasksPage = lazy(() => import('@/features/operations/MyTasksPage'))
+const PortalStaffPage = lazy(() => import('@/features/admin/StaffPage'))
 const AccountFuneralCasesPage = lazy(() => import('@/features/operations/FuneralCasesPage'))
 const LoginPage = lazy(() => import('@/features/account/LoginPage'))
 const SignupPage = lazy(() => import('@/features/account/SignupPage'))
@@ -134,14 +138,14 @@ export function App() {
                   <Route path={paths.portalRequests} element={<PortalRequestsPage />} />
                   <Route path={paths.portalOrders} element={<PortalOrdersPage />} />
                   <Route element={<RequireAuth roles={['admin']} />}>
-                    <Route element={<RequireAuth permission={{ module: 'contacts', actions: ['view', 'limited'] }} />}>
-                      <Route path={paths.portalCustomers} element={<PortalCustomersPage />} />
-                    </Route>
                     <Route element={<RequireAuth permission={{ module: 'fleet', actions: ['view', 'limited'] }} />}>
                       <Route path={paths.portalProviders} element={<PortalProvidersPage />} />
+                      <Route path={paths.portalFleet} element={<PortalFleetPage />} />
+                      <Route path={paths.portalAssetsInventory} element={<PortalAssetsInventoryPage />} />
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'cases', actions: ['view', 'limited'] }} />}>
                       <Route path={paths.portalActivity} element={<PortalActivityPage />} />
+                      <Route path={paths.portalTasks} element={<PortalMyTasksPage />} />
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'admin', actions: ['edit'] }} />}>
                       <Route path={paths.portalMessaging} element={<PortalMessagingPage />} />
@@ -160,6 +164,7 @@ export function App() {
                     </Route>
                     <Route element={<RequireAuth permission={{ module: 'admin', actions: ['view'] }} />}>
                       <Route path={paths.portalUsers} element={<PortalUsersPage />} />
+                      <Route path={paths.portalStaff} element={<PortalStaffPage />} />
                       <Route path={paths.portalAudit} element={<PortalAuditPage />} />
                     </Route>
                   </Route>

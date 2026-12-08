@@ -20,7 +20,7 @@ import {
   createAuditEntry,
   type CaseEditRequest,
 } from './operations-api'
-import { getAdminFuneralCases } from './cases-api'
+import { getAdminFuneralCases, getCaseStaff } from './cases-api'
 import { FuneralFeedbackResults } from '@/features/funeral-feedback/FuneralFeedbackResults'
 import { useAuth } from '@/features/auth'
 import { findPolicyByNumber, policyRecords } from '@/features/account'
@@ -84,11 +84,12 @@ type CaseNavigation = { caseId: string; tab: CaseTab }
 type ChangeCase = (id: string, action: string, summary: string, update: (item: FuneralCase) => FuneralCase, afterSave?: () => void) => void
 type CaseEdit = { id: string; draft: FuneralCase; request: CaseEditRequest; afterSave?: () => void }
 type CaseEditFeedback = { id: string; state: 'saving' | 'saved' | 'failed' | 'conflict' | 'missing' }
+type StaffOption = { value: string; label: string }
 
 const caseStatusLabels = Object.fromEntries(CASE_STATUSES.map(({ value, label }) => [value, label])) as Record<CaseStatus, string>
 const policyStatusLabels = Object.fromEntries(POLICY_STATUSES.map(({ value, label }) => [value, label])) as Record<PolicyStatus, string>
 
-export const STAFF_OPTIONS = [
+const DEMO_STAFF_OPTIONS: StaffOption[] = [
   { value: 'Nomsa Ndlovu', label: 'Nomsa Ndlovu (Head of Funeral Operations · +263 773 000 333)' },
   { value: 'Tariro Chikwanha', label: 'Tariro Chikwanha (Senior Case Lead · +263 790 499 962)' },
   { value: 'Farai Gumbo', label: 'Farai Gumbo (Mortuary & Logistics Lead · +263 772 555 666)' },
@@ -155,6 +156,8 @@ function OperationsPage() {
   const [state, setState] = useState(loaded.state)
   const stateRef = useRef(loaded.state)
   const [storageError, setStorageError] = useState(loaded.error)
+  const [staffOptions, setStaffOptions] = useState<StaffOption[]>(() => env.useMock ? DEMO_STAFF_OPTIONS : [])
+  const [staffLoadError, setStaffLoadError] = useState('')
   const [serverLoad, setServerLoad] = useState<'loading' | 'ready' | 'unavailable'>(env.useMock ? 'ready' : 'loading')
   const [savingCase, setSavingCase] = useState(false)
   const caseSaveInFlight = useRef(false)
@@ -183,6 +186,26 @@ function OperationsPage() {
   useEffect(() => {
     if (env.useMock) return
     let mounted = true
+    const refreshStaff = () => {
+      void getCaseStaff()
+        .then((members) => {
+          if (!mounted) return
+          setStaffOptions(members.map((member) => {
+            const details = [member.jobTitle, member.phoneNumber].filter(Boolean).join(' · ')
+            return {
+              value: member.name,
+              label: details ? `${member.name} (${details})` : member.name,
+            }
+          }))
+          setStaffLoadError('')
+        })
+        .catch((error: unknown) => {
+          if (mounted) setStaffLoadError(getErrorMessage(error))
+        })
+    }
+    refreshStaff()
+    window.addEventListener('focus', refreshStaff)
+    const staffTimer = window.setInterval(refreshStaff, 15_000)
     fetchOperationsState()
       .then((remoteState) => {
         if (!mounted) return
@@ -207,7 +230,7 @@ function OperationsPage() {
               branch: fc.serviceLocation || 'Harare',
               funeralAt: fc.funeralAt || undefined,
               funeralLocation: fc.funeralLocation || '',
-              coordinator: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
+              coordinator: fc.assignedStaff?.name || '',
               priority: 'standard',
               priorityReason: '',
               status: 'new',
@@ -221,8 +244,8 @@ function OperationsPage() {
                 category: 'Requested service',
                 quantity: 1,
                 status: 'requested',
-                owner: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
-                assignedTo: fc.assignedStaff?.name || STAFF_OPTIONS[0].value,
+                owner: fc.assignedStaff?.name || '',
+                assignedTo: fc.assignedStaff?.name || '',
                 notes: 'Submitted via funeral intake form',
                 createdAt: fc.createdAt,
                 steps: createDefaultTaskSteps(svc),
@@ -269,6 +292,8 @@ function OperationsPage() {
       })
     return () => {
       mounted = false
+      window.removeEventListener('focus', refreshStaff)
+      window.clearInterval(staffTimer)
     }
   }, [])
 
@@ -581,6 +606,7 @@ function OperationsPage() {
       {storageError && <p className="operations__error" role="alert">{storageError}</p>}
       {serverLoad === 'loading' && <p role="status">Loading shared operations records…</p>}
       {serverLoad === 'unavailable' && <p className="operations__error" role="alert">The shared operations list could not be loaded. Refresh the page when the connection is available.</p>}
+      {staffLoadError && <p className="operations__error" role="alert">Active staff accounts could not be loaded: {staffLoadError}</p>}
       {selectedCase && selectedCase.id === confirmedCaseId && <p role="status">Case {selectedCase.reference} was saved to the shared workspace.</p>}
       {caseEditFeedback && (
         <div className="operations__notice operations__edit-notice" ref={caseEditNotice} tabIndex={-1}>
@@ -625,6 +651,7 @@ function OperationsPage() {
             key={`${location.key}-${caseReset}`}
             item={selectedCase}
             state={state}
+            staffOptions={staffOptions}
             actor={actor}
             onBack={() => openCases()}
             initialTab={caseNavigation.tab}
@@ -638,6 +665,7 @@ function OperationsPage() {
             filter={caseFilter}
             branches={branches}
             policies={state.policies}
+            staffOptions={staffOptions}
             onFilter={updateCaseFilter}
             onOpen={selectCase}
             onCreate={addCase}
@@ -649,7 +677,7 @@ function OperationsPage() {
       )}
 
       {section === 'policies' && (
-        <PolicyWorkspace policies={state.policies} onCreate={addPolicy} onChange={(id, status, checks, notes) => {
+        <PolicyWorkspace policies={state.policies} staffOptions={staffOptions} onCreate={addPolicy} onChange={(id, status, checks, notes) => {
           const policy = state.policies.find((item) => item.id === id)
           if (!policy) return false
           if (status !== policy.status && !nextPolicyStatuses(policy.status).includes(status)) {
@@ -936,6 +964,7 @@ function CaseList({
   filter,
   branches,
   policies,
+  staffOptions,
   onFilter,
   onOpen,
   onCreate,
@@ -947,6 +976,7 @@ function CaseList({
   filter: CaseFilter
   branches: string[]
   policies: PolicyApplication[]
+  staffOptions: StaffOption[]
   onFilter: (filter: Partial<CaseFilter>) => void
   onOpen: (id: string, tab?: CaseTab) => void
   onCreate: (event: FormEvent<HTMLFormElement>) => Promise<void>
@@ -978,7 +1008,7 @@ function CaseList({
             <label className="field"><span className="field__label">Date of death</span><input className="input" name="dateOfDeath" type="date" required /></label>
             <label className="field"><span className="field__label">Service location</span><input className="input" name="serviceLocation" required /></label>
             <label className="field"><span className="field__label">Branch / area</span><input className="input" name="branch" required /></label>
-            <label className="field"><span className="field__label">Coordinator / team</span><select className="select" name="coordinator"><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
+            <label className="field"><span className="field__label">Coordinator / team</span><select className="select" name="coordinator"><option value="">Unassigned</option>{staffOptions.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
             <label className="field"><span className="field__label">Burial expected date</span><input className="input" name="funeralAt" type="date" /></label>
             <label className="field"><span className="field__label">Funeral location</span><input className="input" name="funeralLocation" /></label>
             <label className="field operations__form-wide"><span className="field__label">Policy reference (policy-covered only)</span><select className="select" name="policyReference" defaultValue=""><option value="">Select a sample policy</option><optgroup label="Active applications">{activePolicies.map((policy) => <option key={policy.id} value={policy.reference}>{policy.reference} · {policy.customerName}</option>)}</optgroup><optgroup label="Existing sample policies">{policyRecords.map(({ policy }) => <option key={policy.number} value={policy.number}>{policy.number} · {policy.holderName} · {policy.status}</option>)}</optgroup></select></label>
@@ -1013,6 +1043,7 @@ function CaseList({
 function CaseWorkspace({
   item,
   state,
+  staffOptions,
   actor,
   onBack,
   initialTab,
@@ -1022,6 +1053,7 @@ function CaseWorkspace({
 }: {
   item: FuneralCase
   state: OperationsState
+  staffOptions: StaffOption[]
   actor: string
   onBack: () => void
   initialTab: CaseTab
@@ -1106,12 +1138,12 @@ function CaseWorkspace({
                 }}
               >
                 <option value="">Unassigned</option>
-                {STAFF_OPTIONS.map((staff) => (
+                {staffOptions.map((staff) => (
                   <option key={staff.value} value={staff.value}>
                     {staff.label}
                   </option>
                 ))}
-                {item.coordinator && !STAFF_OPTIONS.some((s) => s.value === item.coordinator) && (
+                {item.coordinator && !staffOptions.some((s) => s.value === item.coordinator) && (
                   <option value={item.coordinator}>{item.coordinator}</option>
                 )}
               </select>
@@ -1132,8 +1164,8 @@ function CaseWorkspace({
         </div>
 
         {tab === 'overview' && <CaseOverview item={item} onTab={setTab} onSection={onSection} changeCase={changeCase} />}
-        {tab === 'checklist' && <ChecklistWorkspace item={item} catalogue={state.catalogue} actor={actor} changeCase={changeCase} />}
-        {tab === 'timeline' && <TimelineWorkspace item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'checklist' && <ChecklistWorkspace item={item} catalogue={state.catalogue} staffOptions={staffOptions} actor={actor} changeCase={changeCase} />}
+        {tab === 'timeline' && <TimelineWorkspace item={item} staffOptions={staffOptions} actor={actor} changeCase={changeCase} />}
         {tab === 'documents' && <DocumentsWorkspace item={item} actor={actor} changeCase={changeCase} />}
         {tab === 'transport' && <TransportWorkspace item={item} changeCase={changeCase} />}
         {tab === 'finance' && <CaseFinance item={item} actor={actor} changeCase={changeCase} />}
@@ -1539,7 +1571,7 @@ function TaskWorkflowPanel({
   )
 }
 
-function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: FuneralCase; catalogue: CatalogueItem[]; actor: string; changeCase: ChangeCase }) {
+function ChecklistWorkspace({ item, catalogue, staffOptions, actor, changeCase }: { item: FuneralCase; catalogue: CatalogueItem[]; staffOptions: StaffOption[]; actor: string; changeCase: ChangeCase }) {
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [catalogueId, setCatalogueId] = useState('')
@@ -1617,7 +1649,7 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
             <label className="field"><span className="field__label">Item / service name</span><input className="input" name="name" disabled={Boolean(catalogueId)} required={!catalogueId} /></label>
             <label className="field"><span className="field__label">Category</span><input className="input" name="category" disabled={Boolean(catalogueId)} /></label>
             <label className="field"><span className="field__label">Quantity</span><input className="input" name="quantity" type="number" min="1" defaultValue="1" required /></label>
-            <label className="field"><span className="field__label">Assigned staff / owner</span><select className="select" name="assignedTo"><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
+            <label className="field"><span className="field__label">Assigned staff / owner</span><select className="select" name="assignedTo"><option value="">Unassigned</option>{staffOptions.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
             <label className="field"><span className="field__label">Optional estimate</span><input className="input" name="estimate" type="number" min="0" step="0.01" /></label>
             <label className="field"><span className="field__label">Currency (if estimated)</span><input className="input" name="currency" maxLength={3} placeholder="e.g. USD" /></label>
             <label className="field operations__form-wide"><span className="field__label">Notes</span><input className="input" name="notes" /></label>
@@ -1692,7 +1724,7 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
                       }
                     }
                   })
-                }}><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}{task.assignedTo && !STAFF_OPTIONS.some((s) => s.value === task.assignedTo) && <option value={task.assignedTo}>{task.assignedTo}</option>}</select></label>
+                }}><option value="">Unassigned</option>{staffOptions.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}{task.assignedTo && !staffOptions.some((s) => s.value === task.assignedTo) && <option value={task.assignedTo}>{task.assignedTo}</option>}</select></label>
                 <label className="field"><span className="field__label">Notes</span><input className="input" defaultValue={task.notes} onBlur={(event) => event.target.value !== task.notes && changeCase(item.id, 'Updated checklist notes', `Notes updated for ${task.name}.`, (current) => ({ ...current, checklist: current.checklist.map((entry) => entry.id === task.id ? { ...entry, notes: event.target.value } : entry) }))} /></label>
                 <label className="field"><span className="field__label">Removal reason</span><input className="input" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Required to remove" /></label>
                 <button type="button" className="btn btn--outline btn--sm" disabled={!reason.trim()} onClick={() => {
@@ -1726,7 +1758,7 @@ function ChecklistWorkspace({ item, catalogue, actor, changeCase }: { item: Fune
   )
 }
 
-function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
+function TimelineWorkspace({ item, staffOptions, actor, changeCase }: { item: FuneralCase; staffOptions: StaffOption[]; actor: string; changeCase: ChangeCase }) {
   const [reopenReasons, setReopenReasons] = useState<Record<string, string>>({})
   const [stageError, setStageError] = useState('')
   return (
@@ -1807,7 +1839,7 @@ function TimelineWorkspace({ item, actor, changeCase }: { item: FuneralCase; act
                       }
                     }
                   })
-                }}><option value="">Unassigned</option>{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}{stage.assignedTo && !STAFF_OPTIONS.some((s) => s.value === stage.assignedTo) && <option value={stage.assignedTo}>{stage.assignedTo}</option>}</select></label>
+                }}><option value="">Unassigned</option>{staffOptions.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}{stage.assignedTo && !staffOptions.some((s) => s.value === stage.assignedTo) && <option value={stage.assignedTo}>{stage.assignedTo}</option>}</select></label>
                 <label className="field"><span className="field__label">Planned date &amp; time</span><input className="input" type="datetime-local" value={localDateTime(stage.plannedAt)} onChange={(event) => changeCase(item.id, 'Changed planned milestone', `${stage.label} planned time updated.`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, plannedAt: event.target.value ? new Date(event.target.value).toISOString() : undefined } : entry) }))} /></label>
                 <label className="field"><span className="field__label">Notes</span><input className="input" defaultValue={stage.notes} onBlur={(event) => event.target.value !== stage.notes && changeCase(item.id, 'Updated stage notes', `${stage.label} notes updated.`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, notes: event.target.value } : entry) }))} /></label>
                 <label className="field"><span className="field__label">Blocker / reopen reason</span><input className="input" value={reopenReasons[stage.id] ?? stage.blocker} onChange={(event) => setReopenReasons((current) => ({ ...current, [stage.id]: event.target.value }))} onBlur={() => {
@@ -2176,7 +2208,7 @@ function AdjustmentForm({ item, entry, actor, changeCase }: { item: FuneralCase;
   </div> : <button type="button" className="btn btn--outline btn--sm" onClick={() => setOpen(true)}>Adjust</button>}</div>
 }
 
-function PolicyWorkspace({ policies, onCreate, onChange }: { policies: PolicyApplication[]; onCreate: (event: FormEvent<HTMLFormElement>) => void; onChange: (id: string, status: PolicyStatus, checks: PolicyApplication['checks'], notes: string) => boolean }) {
+function PolicyWorkspace({ policies, staffOptions, onCreate, onChange }: { policies: PolicyApplication[]; staffOptions: StaffOption[]; onCreate: (event: FormEvent<HTMLFormElement>) => void; onChange: (id: string, status: PolicyStatus, checks: PolicyApplication['checks'], notes: string) => boolean }) {
   return (
     <section className="page-stack">
       <div className="operations__notice"><strong>Policy actions are simulated</strong><span>No eligibility logic, benefit limits, premium checks, underwriting rules or real policy issuance are configured. Activation requires manual checks and approval status in this prototype.</span></div>
@@ -2184,7 +2216,7 @@ function PolicyWorkspace({ policies, onCreate, onChange }: { policies: PolicyApp
         <label className="field"><span className="field__label">Customer name</span><input className="input" name="customerName" required /></label>
         <label className="field"><span className="field__label">Phone</span><input className="input" name="phone" type="tel" required /></label>
         <label className="field"><span className="field__label">Product / plan label</span><input className="input" name="product" required /></label>
-        <label className="field"><span className="field__label">Responsible staff</span><select className="select" name="responsibleStaff" required defaultValue="">{<option value="" disabled>Select Fidelity staff member</option>}{STAFF_OPTIONS.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
+        <label className="field"><span className="field__label">Responsible staff</span><select className="select" name="responsibleStaff" required defaultValue="">{<option value="" disabled>Select Fidelity staff member</option>}{staffOptions.map((staff) => <option key={staff.value} value={staff.value}>{staff.label}</option>)}</select></label>
         <label className="field operations__form-wide"><span className="field__label">Covered members (comma separated)</span><input className="input" name="members" /></label>
       </div><button className="btn btn--primary" type="submit">Create sample application</button></form></details>
       {policies.length ? policies.map((policy) => <PolicyCard key={policy.id} policy={policy} onChange={onChange} />) : <EmptyState title="No policy applications" detail="Create a demo application to try the review and gated activation workflow."/>}

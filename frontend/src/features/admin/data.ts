@@ -34,6 +34,26 @@ export type NewProvider = {
 
 export type ProviderUpdate = { isActive: boolean }
 
+export type AdminStaffAccount = {
+  id: string
+  firstName: string
+  lastName: string
+  name: string
+  jobTitle: string | null
+  phoneNumber: string | null
+  isActive: boolean
+  createdAt: string
+}
+
+export type NewStaffAccount = {
+  firstName: string
+  lastName: string
+  jobTitle?: string
+  phoneNumber: string
+}
+
+export type StaffAccountUpdate = Partial<NewStaffAccount> & { isActive?: boolean }
+
 export type AdminProvider = ProviderRecord & {
   productCount: number
   /** Requests handed to them that they haven't finished. */

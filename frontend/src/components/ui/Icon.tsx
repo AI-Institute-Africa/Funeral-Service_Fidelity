@@ -97,6 +97,13 @@ const paths = {
       <path d="M10 11h4" />
     </>
   ),
+  truck: (
+    <>
+      <path d="M3 6h11v12H3zM14 10h4l3 3v5h-7z" />
+      <circle cx="7.5" cy="18" r="2" />
+      <circle cx="17.5" cy="18" r="2" />
+    </>
+  ),
   wallet: (
     <>
       <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a2 2 0 0 1 2 2v1.5" />

@@ -34,6 +34,8 @@ import { cleanWhatsAppJid, isWhatsAppUserJid, phoneToWhatsAppJid, whatsappJidToP
 import { markOpen, nextBackoff, resetBackoff } from './reconnectBackoff'
 import { isWhatsAppEnabled } from './settings'
 import { requireSuccessfulParticipantUpdate } from './participantUpdate'
+import { FuneralTaskError, updateFuneralTaskFromWhatsApp } from '../cases/funeralTaskService'
+import { formatFuneralTaskGroupUpdate, formatFuneralTaskReply, parseFuneralTaskCommand } from './taskCommands'
 
 /** The one paired session. */
 export const SESSION_KEY = 'company'
@@ -184,14 +186,46 @@ export async function startSession(options: { mode: 'qr' | 'pairing'; phone?: st
     }
   })
 
-  // Inbound: only STOP / START replies matter. Everything else is ignored, and nothing is stored.
+  // Inbound: STOP / START replies and authenticated staff task commands are supported.
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (abortController.signal.aborted || type !== 'notify') return
     for (const msg of messages) {
       try {
         if (msg.key.fromMe || !msg.key.remoteJid || !isWhatsAppUserJid(msg.key.remoteJid)) continue
         const text = msg.message?.conversation ?? msg.message?.extendedTextMessage?.text
-        if (!text || !(isStopText(text) || isStartText(text))) continue
+        if (!text) continue
+        const command = parseFuneralTaskCommand(text)
+        if (command) {
+          const phone = senderPhone(msg.key)
+          if (!phone) {
+            await sock.sendMessage(msg.key.remoteJid, { text: 'I could not verify this WhatsApp number against an active Fidelity staff account. Please update your staff profile contact number or use the staff portal.' })
+            continue
+          }
+          try {
+            const task = await updateFuneralTaskFromWhatsApp({ phoneNumber: phone, ...command })
+            let groupDeliveryFailed = false
+            const group = task.case.whatsappGroup
+            if (task.case.whatsappConsentAt && group?.status === 'ACTIVE' && group.groupJid) {
+              try {
+                await sendTaskTextToJid(group.groupJid, formatFuneralTaskGroupUpdate(task))
+              } catch (error) {
+                groupDeliveryFailed = true
+                console.error('[whatsapp/manager] Could not notify case group about task update:', error)
+              }
+            }
+            await sock.sendMessage(msg.key.remoteJid, {
+              text: `${formatFuneralTaskReply(task)}${groupDeliveryFailed ? ' The case group could not be notified; the update is saved.' : ''}`,
+            })
+          } catch (error) {
+            const message = error instanceof FuneralTaskError
+              ? error.message
+              : 'The task update could not be saved. Please try again or use the staff portal.'
+            await sock.sendMessage(msg.key.remoteJid, { text: message })
+            if (!(error instanceof FuneralTaskError)) console.error('[whatsapp/manager] Could not apply task command:', error)
+          }
+          continue
+        }
+        if (!(isStopText(text) || isStartText(text))) continue
         const phone = senderPhone(msg.key)
         if (!phone) {
           await logWhatsAppEvent({ type: 'INBOUND', status: 'IGNORED', details: 'STOP/START from a hidden (LID) sender with no phone number; cannot opt out', metadata: { jid: msg.key.remoteJid } })
@@ -230,6 +264,41 @@ export async function startSession(options: { mode: 'qr' | 'pairing'; phone?: st
       }
     }, 3000)
   }
+}
+
+async function sendTaskTextToJid(jid: string, text: string): Promise<void> {
+  const activeSocket = session?.sock
+  if (!env.alerts.enabled) throw new Error('WhatsApp alerts are disabled by the server.')
+  if (!(await isWhatsAppEnabled())) throw new Error('WhatsApp is switched off by an admin.')
+  if (!activeSocket || !activeSocket.ws.isOpen) throw new Error('No active WhatsApp session.')
+  await runWhatsAppInOrder(`outbound:${jid}`, () => paced(async () => {
+    await activeSocket.sendMessage(jid, { text })
+  }))
+}
+
+export async function sendFuneralTaskNotifications(input: {
+  staffPhone?: string
+  staffText?: string
+  groupJid?: string
+  groupText?: string
+}): Promise<{
+  staff: { ok: boolean; error?: string }
+  group: { ok: boolean; error?: string }
+}> {
+  const deliver = async (jid: string | undefined, text: string | undefined) => {
+    if (!jid || !text) return { ok: false, error: 'No destination is configured.' }
+    try {
+      await sendTaskTextToJid(jid, text)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  const [staff, group] = await Promise.all([
+    deliver(input.staffPhone ? phoneToWhatsAppJid(input.staffPhone) : undefined, input.staffText),
+    deliver(input.groupJid, input.groupText),
+  ])
+  return { staff, group }
 }
 
 /** Close the socket without logging out (the phone stays linked) and drop any pending retry. */

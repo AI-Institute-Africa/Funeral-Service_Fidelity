@@ -11,11 +11,14 @@ import type {
   AdminOrder,
   AdminProvider,
   AdminRequest,
+  AdminStaffAccount,
   AssignmentResponse,
   AssignRequestInput,
   AuditEntry,
+  NewStaffAccount,
   NewProvider,
   Overview,
+  StaffAccountUpdate,
 } from './data'
 
 const MOCK_READ_LATENCY_MS = 250
@@ -242,6 +245,15 @@ export async function setProviderActive(id: string, isActive: boolean): Promise<
   const server = await mockServer()
   return mockResponse(await server.updateProvider(me(), id, isActive), MOCK_WRITE_LATENCY_MS)
 }
+
+export const listStaffAccounts = (signal?: AbortSignal) =>
+  get<AdminStaffAccount[]>('/admin/staff', { signal })
+
+export const createStaffAccount = (input: NewStaffAccount) =>
+  post<AdminStaffAccount>('/admin/staff', input)
+
+export const updateStaffAccount = (id: string, input: StaffAccountUpdate) =>
+  patch<AdminStaffAccount>(`/admin/staff/${enc(id)}`, input)
 
 export async function listActivity(signal?: AbortSignal): Promise<AuditEntry[]> {
   if (!env.useMock) {

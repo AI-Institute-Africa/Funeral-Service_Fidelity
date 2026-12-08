@@ -4,9 +4,11 @@ import {
   assignRequest,
   createAdminRequest,
   createWalkInOrder,
+  createStaffAccount,
   createProvider,
   getCustomer,
   getOverview,
+  listStaffAccounts,
   listActivity,
   listCustomers,
   listOrders,
@@ -15,7 +17,9 @@ import {
   respondToRequest,
   setProviderActive,
   updateOrderStatus,
+  updateStaffAccount,
 } from './api'
+import type { StaffAccountUpdate } from './data'
 
 // Everything the portal fetches is private to the signed-in staff member, so signing out drops it.
 const root = [PRIVATE_QUERY_ROOT, 'portal'] as const
@@ -33,6 +37,9 @@ export const useCustomer = (id: string | undefined) =>
   useQuery({ queryKey: key('customers', id ?? ''), queryFn: ({ signal }) => getCustomer(id!, signal), enabled: Boolean(id) })
 
 export const useProviders = () => useQuery(queryOptions({ queryKey: key('providers'), queryFn: ({ signal }) => listProviders(signal) }))
+
+export const useStaffAccounts = () =>
+  useQuery(queryOptions({ queryKey: key('staff'), queryFn: ({ signal }) => listStaffAccounts(signal) }))
 
 export const useActivity = () => useQuery(queryOptions({ queryKey: key('activity'), queryFn: ({ signal }) => listActivity(signal) }))
 
@@ -89,6 +96,18 @@ export function useSetProviderActive() {
   })
 }
 
+export function useCreateStaffAccount() {
+  const refresh = useRefreshPortal()
+  return useMutation({ mutationFn: createStaffAccount, onSuccess: refresh })
+}
+
+export function useUpdateStaffAccount() {
+  const refresh = useRefreshPortal()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string } & StaffAccountUpdate) => updateStaffAccount(id, input),
+    onSuccess: refresh,
+  })
+}
 
 export function useCreateAdminRequest() {
   const refresh = useRefreshPortal()

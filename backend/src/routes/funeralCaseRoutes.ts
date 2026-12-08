@@ -12,6 +12,8 @@ import { assignmentSchema, caseDocumentSchema, caseIdSchema, caseInputSchema, re
 import { dispatchWorkflowNotifications } from '../services/multiChannelNotifier'
 import type { FuneralLivestream } from '@prisma/client'
 import { livestreamCustomerStatus } from '../cases/funeralLivestream'
+import { listFuneralCaseTasks, type FuneralTaskRecord } from '../cases/funeralTaskService'
+import { toPublicFuneralTask } from '../cases/funeralTaskProjection'
 
 function reference(): string {
   return `FLA-${randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase()}`
@@ -125,6 +127,7 @@ function asPublicCase(item: {
   whatsappGroup?: { status: string; error: string | null; participants: { displayName: string; phoneNumber: string; relationship: string | null; participantType: string; addedAt: Date | null; removedAt: Date | null }[] } | null
   stages?: unknown
   coordinator?: string
+  tasks?: FuneralTaskRecord[]
 }) {
   return {
     id: item.id,
@@ -153,6 +156,7 @@ function asPublicCase(item: {
     } : null,
     ...(item.coordinator ? { coordinator: item.coordinator } : {}),
     ...(Array.isArray(item.stages) ? { stages: item.stages } : {}),
+    tasks: (item.tasks ?? []).map(toPublicFuneralTask),
     documents: (inMemoryCaseDocuments.get(item.id) ?? []).map(({ id, type, fileName, status, uploadedAt }) => ({ id, type, fileName, status, uploadedAt })),
     trackingEvents: buildDefaultTrackingEvents(item, inMemoryCaseDocuments.get(item.id) ?? []),
     whatsappGroup: item.whatsappGroup ? {
@@ -192,18 +196,33 @@ export function createFuneralCaseRouter(): Router {
         orderBy: { createdAt: 'desc' },
       })
       // Live stage tracking: show the operations team's stages and coordinator beside each case.
-      const opsCases = await prisma.operationCase.findMany({
-        where: { OR: [{ reference: { in: cases.map((c) => c.reference) } }, { id: { in: cases.map((c) => c.id) } }] },
-      })
+      const refs = cases.map((c) => c.reference)
+      const ids = cases.map((c) => c.id)
+      const tasks = ids.length ? await listFuneralCaseTasks(ids) : []
+      const tasksByCase = new Map<string, FuneralTaskRecord[]>()
+      for (const task of tasks) tasksByCase.set(task.caseId, [...(tasksByCase.get(task.caseId) ?? []), task])
+      const opsCases = ids.length
+        ? await prisma.operationCase
+            .findMany({
+              where: { OR: [{ reference: { in: refs } }, { id: { in: ids } }] },
+            })
+            .catch(() => [])
+        : []
       const opsByKey = new Map<string, (typeof opsCases)[number]>()
       for (const op of opsCases) {
         opsByKey.set(op.reference, op)
         opsByKey.set(op.id, op)
       }
-      res.json(cases.map((c) => {
-        const matched = opsByKey.get(c.reference) ?? opsByKey.get(c.id)
-        return asPublicCase({ ...c, ...(matched ? { stages: matched.stages, coordinator: matched.coordinator } : {}) })
-      }))
+      res.json(
+        cases.map((c) => {
+          const matched = opsByKey.get(c.reference) ?? opsByKey.get(c.id)
+          return asPublicCase({
+            ...c,
+            tasks: tasksByCase.get(c.id) ?? [],
+            ...(matched ? { stages: matched.stages, coordinator: matched.coordinator } : {}),
+          })
+        }),
+      )
     } catch (error) {
       next(error)
     }
@@ -486,12 +505,48 @@ export function createFuneralCaseRouter(): Router {
           assignedStaff: { select: { id: true, phoneNumber: true, adminProfile: { select: { firstName: true, lastName: true } } } },
           whatsappGroup: { include: { participants: true } },
           livestream: true,
+          resourceAssignment: { include: { vehicle: true, coffin: true } },
         },
         orderBy: { createdAt: 'desc' },
         take: 200,
       })
       await auditFromRequest(req, { action: 'cases.list', entityType: 'funeralCase', detail: { count: cases.length } }).catch(() => {})
-      res.json(cases.map(asPublicCase))
+      const tasks = cases.length ? await listFuneralCaseTasks(cases.map((item) => item.id)) : []
+      const tasksByCase = new Map<string, FuneralTaskRecord[]>()
+      for (const task of tasks) tasksByCase.set(task.caseId, [...(tasksByCase.get(task.caseId) ?? []), task])
+      res.json(cases.map((item) => ({
+        ...asPublicCase({ ...item, tasks: tasksByCase.get(item.id) ?? [] }),
+        tasks: (tasksByCase.get(item.id) ?? []).map((task) => ({
+          id: task.id,
+          code: task.code,
+          title: task.title,
+          description: task.description,
+          priority: task.priority,
+          status: task.status,
+          dueAt: task.dueAt?.toISOString() ?? null,
+          completedAt: task.completedAt?.toISOString() ?? null,
+          createdAt: task.createdAt.toISOString(),
+          updatedAt: task.updatedAt.toISOString(),
+          assignedTo: {
+            id: task.assignee.id,
+            name: `${task.assignee.adminProfile?.firstName ?? ''} ${task.assignee.adminProfile?.lastName ?? ''}`.trim() || 'Fidelity staff',
+            phoneNumber: task.assignee.phoneNumber,
+          },
+          updates: task.updates.map((update) => ({
+            id: update.id,
+            status: update.status,
+            source: update.source,
+            note: update.note,
+            createdAt: update.createdAt.toISOString(),
+            author: `${update.actor?.adminProfile?.firstName ?? ''} ${update.actor?.adminProfile?.lastName ?? ''}`.trim() || 'Fidelity staff',
+          })),
+        })),
+        resources: item.resourceAssignment ? {
+          driverName: item.resourceAssignment.driverName,
+          vehicle: item.resourceAssignment.vehicle,
+          coffin: item.resourceAssignment.coffin,
+        } : null,
+      })))
     } catch (error) {
       next(error)
     }

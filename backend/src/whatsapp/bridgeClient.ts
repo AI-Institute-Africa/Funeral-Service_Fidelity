@@ -29,4 +29,10 @@ export const bridgeStop = (purge = true) => callBridge('/session/stop', 'POST', 
 export const bridgeStatus = () => callBridge('/session/status', 'GET')
 export const bridgeHealth = () => callBridge('/health', 'GET')
 export const bridgeSyncCaseGroup = (caseId: string) => callBridge('/groups/sync', 'POST', { caseId }, 60_000)
+export const bridgeNotifyFuneralTask = (input: {
+  staffPhone?: string
+  staffText?: string
+  groupJid?: string
+  groupText?: string
+}) => callBridge('/tasks/notify', 'POST', input, 15_000)
 export const isBridgeConfigured = () => Boolean(env.alerts.whatsapp.bridgeSecret)

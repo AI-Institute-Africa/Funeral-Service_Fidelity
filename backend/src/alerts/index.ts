@@ -20,12 +20,25 @@ export interface AlertsRuntime { router: Router; adminRouter: Router; store: Ale
 export async function createAlertsRuntime(): Promise<AlertsRuntime | null> {
   if (!env.alerts.enabled) return null
   const store = new PrismaAlertStore(prisma)
-  const boss = await getBoss('fidelity-api')
-  await ensureQueues(boss)
-  console.log(`[alerts] enabled, mode=${env.alerts.mode}`)
+  let queueReady: Promise<Awaited<ReturnType<typeof getBoss>>> | undefined
+  const getReadyQueue = () => {
+    if (!queueReady) {
+      const starting = getBoss('fidelity-api').then(async (boss) => {
+        await ensureQueues(boss)
+        return boss
+      })
+      queueReady = starting
+      void starting.catch((error: unknown) => {
+        console.error('[alerts] queue initialization failed; the next dispatch will retry:', error)
+        if (queueReady === starting) queueReady = undefined
+      })
+    }
+    return queueReady
+  }
+  console.log(`[alerts] enabled, mode=${env.alerts.mode}; queue connects on first dispatch`)
   return {
     store,
-    router: createAlertsRouter(store, (row) => enqueueOutbox(boss, row)),
+    router: createAlertsRouter(store, async (row) => enqueueOutbox(await getReadyQueue(), row)),
     adminRouter: createAdminRouter(),
   }
 }

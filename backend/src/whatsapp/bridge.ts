@@ -19,8 +19,9 @@ import { syncDueFidelitySolutionsDescription } from '../cases/fidelitySolutionsD
 import { deliverDueLivestreamNotice, pollCaseWork } from '../cases/funeralLivestream'
 import {
   getBridgeHealth, getConnectionStatus, reconnectSession, recoverSession, registerQueueWorker, shutdown, startSession, stopSession,
-  addFidelitySolutionsToDescription, sendCaseWhatsAppMessage, syncCaseWhatsAppGroup,
+  addFidelitySolutionsToDescription, sendCaseWhatsAppMessage, sendFuneralTaskNotifications, syncCaseWhatsAppGroup,
 } from './manager'
+import { isValidPhone } from './phone'
 
 const { bridgeSecret: SECRET, bridgePort: PORT } = env.alerts.whatsapp
 
@@ -77,6 +78,22 @@ const server = http.createServer(async (req, res) => {
       const result = await syncCaseWhatsAppGroup(body.caseId)
       return sendJson(res, 200, result)
     }
+    if (req.method === 'POST' && path === '/tasks/notify') {
+      const body = await readBody(req)
+      const staffPhone = typeof body.staffPhone === 'string' ? body.staffPhone : undefined
+      const staffText = typeof body.staffText === 'string' ? body.staffText : undefined
+      const groupJid = typeof body.groupJid === 'string' ? body.groupJid : undefined
+      const groupText = typeof body.groupText === 'string' ? body.groupText : undefined
+      if (staffPhone && !isValidPhone(staffPhone)) return sendJson(res, 400, { error: 'A valid staff phone number is required.' })
+      if (groupJid && !/^[0-9-]+@g\.us$/.test(groupJid)) return sendJson(res, 400, { error: 'A valid case group is required.' })
+      if ((staffText && staffText.length > 4000) || (groupText && groupText.length > 4000)) {
+        return sendJson(res, 400, { error: 'Task notifications must be 4000 characters or fewer.' })
+      }
+      if ((!staffPhone || !staffText) && (!groupJid || !groupText)) {
+        return sendJson(res, 400, { error: 'At least one valid notification destination is required.' })
+      }
+      return sendJson(res, 200, await sendFuneralTaskNotifications({ staffPhone, staffText, groupJid, groupText }))
+    }
     return sendJson(res, 404, { error: 'Not found' })
   } catch (err) {
     console.error('[whatsapp/bridge] Internal error:', err)
@@ -91,11 +108,15 @@ async function main() {
   }
   console.log('[whatsapp/bridge] Starting Fidelity WhatsApp bridge...')
   await recoverSession()
-  await registerQueueWorker()
   const stopSurveyDelivery = startFuneralSurveyDelivery(sendCaseWhatsAppMessage)
   const stopLivestreamNotices = pollCaseWork(() => deliverDueLivestreamNotice(sendCaseWhatsAppMessage), 'WhatsApp livestream delivery')
   const stopSolutionsDescription = pollCaseWork(() => syncDueFidelitySolutionsDescription(addFidelitySolutionsToDescription), 'WhatsApp Fidelity solutions description')
   server.listen(PORT, '127.0.0.1', () => console.log(`[whatsapp/bridge] Control server on 127.0.0.1:${PORT}`))
+  try {
+    await registerQueueWorker()
+  } catch (error) {
+    console.error('[whatsapp/bridge] Queue worker could not start; direct bridge controls remain available:', error)
+  }
 
   const stop = async (signal: string) => {
     console.log(`[whatsapp/bridge] ${signal} received, shutting down...`)
