@@ -100,7 +100,7 @@ test('admins can create, edit, and deactivate staff accounts without removing th
   const app = express()
   app.use(express.json())
   app.use((req, _res, next) => {
-    req.sessionUser = { userId: adminId, role: 'ADMIN', sid: 'test-sid', phoneNumber: '+263771111111', mfa: true, assignments: [{ role: 'admin', branchId: null }] }
+    req.sessionUser = { userId: adminId, role: 'ADMIN', sid: 'test-sid', phoneNumber: '+263771111111', mfa: true, assignments: [{ role: 'SUPER_ADMIN', branchId: null }] }
     next()
   })
   app.use('/api/admin/staff', createStaffRouter())

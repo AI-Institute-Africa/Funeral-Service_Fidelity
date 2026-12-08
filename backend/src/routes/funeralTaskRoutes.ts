@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { branchScope, inScope, requirePermission } from '../access/guards'
 import { caseIdSchema } from '../cases/validation'
 import {
   createFuneralCaseTask,
@@ -8,6 +9,7 @@ import {
   updateFuneralCaseTask,
   type FuneralTaskRecord,
 } from '../cases/funeralTaskService'
+import { prisma } from '../lib/prisma'
 import { createFuneralTaskSchema, updateFuneralTaskSchema } from '../cases/taskValidation'
 import { requireAdminSession, requireSession } from '../middleware/session'
 import { bridgeNotifyFuneralTask } from '../whatsapp/bridgeClient'
@@ -149,7 +151,7 @@ export function createFuneralTaskRouter(): Router {
     }
   })
 
-  router.post('/admin/funeral-cases/:caseId/tasks', requireAdminSession, async (req, res, next) => {
+  router.post('/admin/funeral-cases/:caseId/tasks', requireAdminSession, requirePermission('cases', 'edit'), async (req, res, next) => {
     const caseId = caseIdSchema.safeParse(req.params.caseId)
     if (!caseId.success) {
       res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
@@ -161,6 +163,14 @@ export function createFuneralTaskRouter(): Router {
       return
     }
     try {
+      const scope = branchScope(req, 'cases', 'edit')
+      if (!scope.all) {
+        const funeralCase = await prisma.funeralCase.findUnique({ where: { id: caseId.data }, select: { branchId: true } })
+        if (!inScope(scope, funeralCase?.branchId)) {
+          res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+          return
+        }
+      }
       const task = await createFuneralCaseTask({
         caseId: caseId.data,
         assignedStaffUserId: parsed.data.assignedStaffUserId,
