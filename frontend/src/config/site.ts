@@ -104,6 +104,11 @@ const sectionPermission: Record<OperationsSection, [AccessModule, ...AccessActio
 /** Who sees "My tasks", used by both the link and the route. 'own' covers drivers, who only have their own work. */
 export const myTasksPermission: { module: AccessModule; actions: AccessAction[] } = { module: 'cases', actions: ['view', 'limited', 'own'] }
 
+/** True when the overview would be refused but the person has tasks of their own, which is the case for drivers. */
+export function landsOnMyTasks(access: Access): boolean {
+  return !can(access, 'cases', 'view', 'limited', 'dashboard') && can(access, myTasksPermission.module, ...myTasksPermission.actions)
+}
+
 /**
  * The portal's navigation: what each kind of staff member gets. When `access` is given, links the person's
  * roles do not allow are left out (a stores clerk never sees Customers or Messaging).
@@ -111,7 +116,7 @@ export const myTasksPermission: { module: AccessModule; actions: AccessAction[] 
 export function portalNav(role: 'admin' | 'provider', currentSection?: OperationsSection, access?: Access): Array<AccountNavItem | AccountNavGroup> {
   const allow = (module: AccessModule, ...actions: AccessAction[]) => !access || can(access, module, ...actions)
   const common: AccountNavItem[] = [
-    { label: 'Overview', to: paths.provider, icon: 'home', end: true },
+    ...(role === 'admin' && access && landsOnMyTasks(access) ? [] : [{ label: 'Overview', to: paths.provider, icon: 'home', end: true } as AccountNavItem]),
     ...(role === 'provider' || allow('cases', 'view', 'limited') ? [{ label: role === 'admin' ? 'Requests' : 'Assignments', to: paths.portalRequests, icon: 'chat' } as AccountNavItem] : []),
     ...(role === 'provider' || allow('finance', 'view') ? [{ label: 'Orders', to: paths.portalOrders, icon: 'bag' } as AccountNavItem] : []),
   ]

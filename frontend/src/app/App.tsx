@@ -15,7 +15,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { NotFoundPage } from './NotFoundPage'
 import { RouteEffects } from './RouteEffects'
 
-const PortalOverviewPage = lazy(() => import('@/features/admin/OverviewPage'))
+const PortalHomePage = lazy(() => import('@/features/admin/PortalHome'))
 const PortalRequestsPage = lazy(() => import('@/features/admin/RequestsPage'))
 const PortalOrdersPage = lazy(() => import('@/features/admin/OrdersPage'))
 const PortalCustomersPage = lazy(() => import('@/features/admin/CustomersPage'))
@@ -135,7 +135,7 @@ export function App() {
 
               <Route element={<RequireAuth roles={['provider', 'admin']} />}>
                 <Route element={<PortalLayout />}>
-                  <Route path={paths.provider} element={<PortalOverviewPage />} />
+                  <Route path={paths.provider} element={<PortalHomePage />} />
                   <Route path={paths.portalRequests} element={<PortalRequestsPage />} />
                   <Route path={paths.portalOrders} element={<PortalOrdersPage />} />
                   <Route element={<RequireAuth roles={['admin']} />}>
