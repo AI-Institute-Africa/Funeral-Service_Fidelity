@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { Router } from 'express'
+import { Router, type ErrorRequestHandler, type Request, type RequestHandler } from 'express'
 import { z } from 'zod'
+import { branchScope, hasPermission, inScope, requirePermission } from '../access/guards'
 import { prisma } from '../lib/prisma'
 import { requireAdminSession } from '../middleware/session'
 import {
@@ -19,6 +20,33 @@ import {
 
 class ResourceConflictError extends Error {}
 class ResourceNotFoundError extends Error {}
+class ResourceForbiddenError extends Error {}
+
+const forbidden = { code: 'forbidden', message: 'Your role does not allow this.' }
+
+/** The register is read by fleet and stores staff, and by coordinators who may only request items for a case. */
+const canReadRegister: RequestHandler = (req, res, next) => {
+  const allowed = (['fleet', 'stock'] as const).some((module) =>
+    (['view', 'limited', 'request'] as const).some((action) => hasPermission(req, module, action)))
+  if (allowed) next()
+  else res.status(403).json(forbidden)
+}
+
+/** First gate for routes on a single asset; the handler then checks the permission for that asset's category. */
+const canEditSomeAsset: RequestHandler = (req, res, next) => {
+  if (hasPermission(req, 'fleet', 'edit') || hasPermission(req, 'stock', 'edit')) next()
+  else res.status(403).json(forbidden)
+}
+
+/** Vehicles belong to the fleet module; every other asset belongs to stores. */
+function assertCanEditAsset(req: Request, category: string) {
+  if (!hasPermission(req, category === 'Vehicle' ? 'fleet' : 'stock', 'edit')) throw new ResourceForbiddenError()
+}
+
+const forbiddenHandler: ErrorRequestHandler = (error, _req, res, next) => {
+  if (error instanceof ResourceForbiddenError) res.status(403).json(forbidden)
+  else next(error)
+}
 
 const uuidSchema = z.string().uuid()
 
@@ -39,7 +67,7 @@ export function createResourceRouter(): Router {
   router.use('/admin/resources', requireAdminSession)
   router.use('/admin/funeral-cases/:caseId/resources', requireAdminSession)
 
-  router.get('/admin/resources', async (_req, res, next) => {
+  router.get('/admin/resources', canReadRegister, async (_req, res, next) => {
     try {
       // Serialize these reads because the local Prisma development server resets concurrent adapter connections.
       const assets = await prisma.funeralAsset.findMany({
@@ -117,7 +145,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/assets', async (req, res, next) => {
+  router.post('/admin/resources/assets', canEditSomeAsset, async (req, res, next) => {
     const parsed = assetInputSchema.safeParse(req.body)
     if (!parsed.success) {
       res.status(422).json({ code: 'validation_failed', message: parsed.error.issues[0]?.message ?? 'Enter valid asset details.' })
@@ -126,6 +154,7 @@ export function createResourceRouter(): Router {
     try {
       const asset = await prisma.$transaction(async (transaction) => {
         const { serialNumbers, ...data } = parsed.data
+        assertCanEditAsset(req, data.category)
         const isCleared = data.inspectionStatus === 'QUALITY_APPROVED' &&
           data.qualityTestPassed &&
           Boolean(data.approvalDocument1 && data.approvalDocument2 && data.approvalDocument3)
@@ -160,7 +189,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/assets/:assetId/documents', async (req, res, next) => {
+  router.post('/admin/resources/assets/:assetId/documents', canEditSomeAsset, async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.assetId)
     const parsed = assetDocumentSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -171,6 +200,7 @@ export function createResourceRouter(): Router {
       const document = await prisma.$transaction(async (transaction) => {
         const asset = await transaction.funeralAsset.findUnique({ where: { id: id.data } })
         if (!asset) throw new ResourceNotFoundError()
+        assertCanEditAsset(req, asset.category)
         const created = await transaction.funeralAssetDocument.create({
           data: { ...parsed.data, assetId: asset.id },
         })
@@ -195,7 +225,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.patch('/admin/resources/assets/:assetId', async (req, res, next) => {
+  router.patch('/admin/resources/assets/:assetId', canEditSomeAsset, async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.assetId)
     const parsed = assetUpdateSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -207,6 +237,9 @@ export function createResourceRouter(): Router {
         await transaction.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "funeral_assets" WHERE "id" = ${id.data}::uuid FOR UPDATE`
         const current = await transaction.funeralAsset.findUnique({ where: { id: id.data } })
         if (!current) throw new ResourceNotFoundError()
+        // Changing the category needs permission for both the old and the new one.
+        assertCanEditAsset(req, current.category)
+        if (parsed.data.category) assertCanEditAsset(req, parsed.data.category)
         const inspectionStatus = parsed.data.inspectionStatus ?? current.inspectionStatus
         const qualityTestPassed = parsed.data.qualityTestPassed ?? current.qualityTestPassed
         const approvalDocument1 = parsed.data.approvalDocument1 ?? current.approvalDocument1
@@ -259,7 +292,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/inventory', async (req, res, next) => {
+  router.post('/admin/resources/inventory', requirePermission('stock', 'edit'), async (req, res, next) => {
     const parsed = inventoryInputSchema.safeParse(req.body)
     if (!parsed.success) {
       res.status(422).json({ code: 'validation_failed', message: parsed.error.issues[0]?.message ?? 'Enter valid inventory details.' })
@@ -307,7 +340,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.patch('/admin/resources/inventory/:itemId', async (req, res, next) => {
+  router.patch('/admin/resources/inventory/:itemId', requirePermission('stock', 'edit'), async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.itemId)
     const parsed = inventoryUpdateSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -359,7 +392,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/goods-received', async (req, res, next) => {
+  router.post('/admin/resources/goods-received', canEditSomeAsset, async (req, res, next) => {
     const parsed = goodsReceivedSchema.safeParse(req.body)
     if (!parsed.success) {
       res.status(422).json({ code: 'validation_failed', message: parsed.error.issues[0]?.message ?? 'Enter valid goods-received details.' })
@@ -371,6 +404,7 @@ export function createResourceRouter(): Router {
         let previousQuantity = 0
         let previousExpected: number | null = null
         if (input.inventoryItemId) {
+          if (!hasPermission(req, 'stock', 'edit')) throw new ResourceForbiddenError()
           await transaction.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "funeral_inventory_items" WHERE "id" = ${input.inventoryItemId}::uuid FOR UPDATE`
           const item = await transaction.funeralInventoryItem.findUnique({ where: { id: input.inventoryItemId } })
           if (!item) throw new ResourceNotFoundError()
@@ -405,6 +439,7 @@ export function createResourceRouter(): Router {
           await transaction.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "funeral_assets" WHERE "id" = ${input.assetId}::uuid FOR UPDATE`
           const asset = await transaction.funeralAsset.findUnique({ where: { id: input.assetId } })
           if (!asset) throw new ResourceNotFoundError()
+          assertCanEditAsset(req, asset.category)
           const previous = await transaction.funeralGoodsReceivedEntry.aggregate({
             where: { purchaseOrder: input.purchaseOrder, assetId: input.assetId },
             _sum: { quantity: true },
@@ -467,7 +502,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/issues', async (req, res, next) => {
+  router.post('/admin/resources/issues', requirePermission('stock', 'edit'), async (req, res, next) => {
     const parsed = issueSchema.safeParse(req.body)
     if (!parsed.success) {
       res.status(422).json({ code: 'validation_failed', message: parsed.error.issues[0]?.message ?? 'Enter valid issue details.' })
@@ -544,7 +579,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/inventory/:itemId/adjustments', async (req, res, next) => {
+  router.post('/admin/resources/inventory/:itemId/adjustments', requirePermission('stock', 'edit'), async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.itemId)
     const parsed = stockAdjustmentSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -601,7 +636,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/assets/:assetId/maintenance', async (req, res, next) => {
+  router.post('/admin/resources/assets/:assetId/maintenance', canEditSomeAsset, async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.assetId)
     const parsed = maintenanceInputSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -612,6 +647,7 @@ export function createResourceRouter(): Router {
       const record = await prisma.$transaction(async (transaction) => {
         const asset = await transaction.funeralAsset.findUnique({ where: { id: id.data } })
         if (!asset) throw new ResourceNotFoundError()
+        assertCanEditAsset(req, asset.category)
         const maintenance = await transaction.funeralAssetMaintenance.create({
           data: { ...parsed.data, assetId: asset.id },
         })
@@ -647,7 +683,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.post('/admin/resources/assets/:assetId/custody', async (req, res, next) => {
+  router.post('/admin/resources/assets/:assetId/custody', canEditSomeAsset, async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.assetId)
     const parsed = custodyInputSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -658,6 +694,7 @@ export function createResourceRouter(): Router {
       const record = await prisma.$transaction(async (transaction) => {
         const asset = await transaction.funeralAsset.findUnique({ where: { id: id.data } })
         if (!asset) throw new ResourceNotFoundError()
+        assertCanEditAsset(req, asset.category)
         const custody = await transaction.funeralAssetCustody.create({ data: { ...parsed.data, assetId: asset.id } })
         await transaction.auditLog.create({
           data: {
@@ -680,13 +717,22 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.get('/admin/funeral-cases/:caseId/resources', async (req, res, next) => {
+  router.get('/admin/funeral-cases/:caseId/resources', requirePermission('cases', 'view', 'limited'), async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.caseId)
     if (!id.success) {
       res.status(422).json({ code: 'invalid_case_id', message: 'The funeral case identifier is invalid.' })
       return
     }
     try {
+      // 'limited' is also held by every role with 'view', so it gives the widest set of branches this person may read.
+      const scope = branchScope(req, 'cases', 'limited')
+      if (!scope.all) {
+        const funeralCase = await prisma.funeralCase.findUnique({ where: { id: id.data }, select: { branchId: true } })
+        if (!inScope(scope, funeralCase?.branchId)) {
+          res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+          return
+        }
+      }
       const assignment = await prisma.funeralCaseResourceAssignment.findUnique({
         where: { caseId: id.data },
         include: { vehicle: true, coffin: true },
@@ -697,7 +743,7 @@ export function createResourceRouter(): Router {
     }
   })
 
-  router.put('/admin/funeral-cases/:caseId/resources', async (req, res, next) => {
+  router.put('/admin/funeral-cases/:caseId/resources', requirePermission('cases', 'edit'), async (req, res, next) => {
     const id = uuidSchema.safeParse(req.params.caseId)
     const parsed = caseResourceAssignmentSchema.safeParse(req.body)
     if (!id.success || !parsed.success) {
@@ -712,7 +758,8 @@ export function createResourceRouter(): Router {
       const assignment = await prisma.$transaction(async (transaction) => {
         await transaction.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "funeral_cases" WHERE "id" = ${id.data}::uuid FOR UPDATE`
         const funeralCase = await transaction.funeralCase.findUnique({ where: { id: id.data } })
-        if (!funeralCase) throw new ResourceNotFoundError()
+        // A case outside the person's branches looks the same as a missing one.
+        if (!funeralCase || !inScope(branchScope(req, 'cases', 'edit'), funeralCase.branchId)) throw new ResourceNotFoundError()
         if (funeralCase.status === 'COMPLETED' || funeralCase.status === 'CANCELLED') {
           throw new ResourceConflictError('Resources cannot be changed for a completed or cancelled case.')
         }
@@ -832,5 +879,6 @@ export function createResourceRouter(): Router {
     }
   })
 
+  router.use(forbiddenHandler)
   return router
 }

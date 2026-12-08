@@ -5,7 +5,7 @@ import { QueryState } from '@/components/ui/QueryState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { TextField } from '@/components/ui/TextField'
 import { getErrorMessage } from '@/lib/api-error'
-import { useAuth } from '@/features/auth'
+import { can, useAccess, useAuth } from '@/features/auth'
 import type { AdminStaffAccount, NewStaffAccount } from './data'
 import { useCreateStaffAccount, useStaffAccounts, useUpdateStaffAccount } from './queries'
 import './portal.css'
@@ -18,6 +18,8 @@ const emptyForm: StaffFormFields = { firstName: '', lastName: '', jobTitle: '', 
 
 export default function StaffPage() {
   const { user } = useAuth()
+  const { access } = useAccess()
+  const canEdit = can(access, 'admin', 'edit')
   const staff = useStaffAccounts()
   const [filter, setFilter] = useState<StaffFilter>('all')
   const [search, setSearch] = useState('')
@@ -41,7 +43,7 @@ export default function StaffPage() {
           <h1>Staff accounts</h1>
           <p className="staff-page__intro">Create and maintain the team members who can sign in to Fidelity.</p>
         </div>
-        {!editor.open && (
+        {canEdit && !editor.open && (
           <button type="button" className="btn btn--primary" onClick={() => setEditor({ open: true })}>
             <Icon name="plus" size={18} />
             Add staff member
@@ -53,7 +55,7 @@ export default function StaffPage() {
         <span className="staff-guidance__icon"><Icon name="lock" size={20} /></span>
         <div>
           <h2>One-time-code sign-in</h2>
-          <p>Staff use their mobile number to receive a sign-in code. Accounts created here have administrator access to the staff portal. Deactivation blocks sign-in and preserves case and task history.</p>
+          <p>Staff use their mobile number to receive a sign-in code. A new account can sign in to the staff portal but sees nothing until it is given a role under Users and roles. Deactivation blocks sign-in and preserves case and task history.</p>
         </div>
       </section>
 
@@ -131,6 +133,7 @@ export default function StaffPage() {
                   <StaffCard
                     staff={item}
                     isCurrentUser={item.id === user?.id}
+                    canEdit={canEdit}
                     onEdit={() => setEditor({ open: true, staff: item })}
                   />
                 </li>
@@ -141,7 +144,7 @@ export default function StaffPage() {
               <span className="staff-empty__icon"><Icon name="users" size={26} /></span>
               <h3>{staff.data.length ? 'No staff match this view' : 'Your staff directory starts here'}</h3>
               <p>{staff.data.length ? 'Try another filter or search term.' : 'Add staff members so they can sign in and receive assigned case tasks.'}</p>
-              {!staff.data.length && (
+              {canEdit && !staff.data.length && (
                 <button type="button" className="btn btn--primary" onClick={() => setEditor({ open: true })}>
                   <Icon name="plus" size={17} />
                   Add the first staff member
@@ -166,10 +169,12 @@ export default function StaffPage() {
 function StaffCard({
   staff,
   isCurrentUser,
+  canEdit,
   onEdit,
 }: {
   staff: AdminStaffAccount
   isCurrentUser: boolean
+  canEdit: boolean
   onEdit: () => void
 }) {
   const update = useUpdateStaffAccount()
@@ -193,7 +198,7 @@ function StaffCard({
         <div><dt>Mobile</dt><dd>{staff.phoneNumber || 'No mobile number'}</dd></div>
       </dl>
 
-      <footer className="staff-card__actions">
+      {canEdit && <footer className="staff-card__actions">
         <button type="button" className="btn btn--outline" onClick={onEdit}>
           Edit details
         </button>
@@ -209,9 +214,9 @@ function StaffCard({
           <span className="switch__track" aria-hidden="true" />
           {staff.isActive ? 'Active' : 'Off'}
         </label>
-      </footer>
+      </footer>}
 
-      {isCurrentUser && <small className="staff-card__hint">Your own account cannot be deactivated here.</small>}
+      {canEdit && isCurrentUser && <small className="staff-card__hint">Your own account cannot be deactivated here.</small>}
       {update.error && <Callout tone="danger" role="alert">{getErrorMessage(update.error)}</Callout>}
     </article>
   )

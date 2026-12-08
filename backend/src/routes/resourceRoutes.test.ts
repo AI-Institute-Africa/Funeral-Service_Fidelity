@@ -132,7 +132,7 @@ test('case resource allocations reserve and release coffin stock and prevent dou
   const app = express()
   app.use(express.json())
   app.use((req, _res, next) => {
-    req.sessionUser = { userId: 'test-admin', role: 'ADMIN', sid: 'test-sid', phoneNumber: null, mfa: true, assignments: [{ role: 'admin', branchId: null }] }
+    req.sessionUser = { userId: 'test-admin', role: 'ADMIN', sid: 'test-sid', phoneNumber: null, mfa: true, assignments: [{ role: 'FUNERAL_DIRECTOR', branchId: null }] }
     next()
   })
   app.use(createResourceRouter())

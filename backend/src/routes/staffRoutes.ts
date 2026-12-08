@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { Router, type Response } from 'express'
 import { z } from 'zod'
+import { requirePermission } from '../access/guards'
 import { prisma } from '../lib/prisma'
 import { requireAdminSession } from '../middleware/session'
 import { isValidPhone } from '../whatsapp/phone'
@@ -65,7 +66,7 @@ export function createStaffRouter(): Router {
   const router = Router()
   router.use(requireAdminSession)
 
-  router.get('/', async (_req, res, next) => {
+  router.get('/', requirePermission('admin', 'view'), async (_req, res, next) => {
     try {
       const staff = await prisma.user.findMany({
         where: { role: 'ADMIN' },
@@ -84,7 +85,7 @@ export function createStaffRouter(): Router {
     }
   })
 
-  router.post('/', async (req, res, next) => {
+  router.post('/', requirePermission('admin', 'edit'), async (req, res, next) => {
     const parsed = createStaffSchema.safeParse(req.body)
     if (!parsed.success) {
       res.status(422).json({
@@ -150,7 +151,7 @@ export function createStaffRouter(): Router {
     }
   })
 
-  router.patch('/:userId', async (req, res, next) => {
+  router.patch('/:userId', requirePermission('admin', 'edit'), async (req, res, next) => {
     const id = userIdSchema.safeParse(req.params.userId)
     if (!id.success) {
       res.status(404).json({ code: 'not_found', message: 'Staff account not found.' })

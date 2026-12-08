@@ -138,6 +138,9 @@ export function App() {
                   <Route path={paths.portalRequests} element={<PortalRequestsPage />} />
                   <Route path={paths.portalOrders} element={<PortalOrdersPage />} />
                   <Route element={<RequireAuth roles={['admin']} />}>
+                    <Route element={<RequireAuth permission={{ module: 'contacts', actions: ['view', 'limited'] }} />}>
+                      <Route path={paths.portalCustomers} element={<PortalCustomersPage />} />
+                    </Route>
                     <Route element={<RequireAuth permission={{ module: 'fleet', actions: ['view', 'limited'] }} />}>
                       <Route path={paths.portalProviders} element={<PortalProvidersPage />} />
                       <Route path={paths.portalFleet} element={<PortalFleetPage />} />
