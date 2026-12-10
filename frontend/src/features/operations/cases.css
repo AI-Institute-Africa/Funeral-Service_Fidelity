@@ -54,8 +54,8 @@
   .tasks__metrics span { color: var(--color-muted); font-size: 0.88rem; }
   .tasks__metrics strong { color: var(--color-heading); font-family: var(--font-serif); font-size: 1.7rem; }
   .tasks__update-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
-  .tasks__update-form > .field:nth-child(2) { grid-column: 1 / -1; }
-  .tasks__update-form > button { justify-self: start; }
+  .tasks__update-form > .field, .tasks__actions { grid-column: 1 / -1; }
+  .tasks__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .tasks__completed { margin: 0; color: var(--color-accent); font-weight: 650; }
   .tasks__whatsapp-hint { margin: 0; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--color-hover-tint); color: var(--color-muted); font-size: 0.86rem; }
   .cases__task-history small { display: block; }
@@ -115,7 +115,6 @@
     .tasks__metrics { grid-template-columns: 1fr; }
     .cases__task-form > .field:nth-child(2),
     .cases__task-form > .field:nth-child(3) { grid-column: 1; }
-    .tasks__update-form > .field:nth-child(2) { grid-column: 1; }
     .resources__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .resources__details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .resources__form,
