@@ -289,30 +289,6 @@ export const methodHints: Record<ContributionMethod, string> = {
   zimswitch: 'Zimswitch ZIPIT instant interbank card & transfer',
 }
 
-export const CHEMA_WALLET_URLS = {
-  web: 'http://localhost:3005',
-  admin: 'http://localhost:3001',
-  api: 'http://localhost:7600',
-  newDraft: 'http://localhost:3005/new',
-  sso: (phone?: string, target = '/new') =>
-    `http://localhost:7600/auth/fidelity-sso?phone=${encodeURIComponent(phone || '+263771000111')}&target=${encodeURIComponent(target)}`,
-  ssoNew: (phone?: string) =>
-    `http://localhost:7600/auth/fidelity-sso?phone=${encodeURIComponent(phone || '+263771000111')}&target=${encodeURIComponent('/new')}`,
-  ssoDashboard: (phone?: string) =>
-    `http://localhost:7600/auth/fidelity-sso?phone=${encodeURIComponent(phone || '+263771000111')}&target=${encodeURIComponent('/')}`,
-  publicMemorial: (slug = 'nyathi-family') => 'http://localhost:3005/w/' + slug,
-  give: (slug = 'nyathi-family') => 'http://localhost:3005/w/' + slug + '/give',
-  walletDashboard: (id = 'demo') => 'http://localhost:3005/wallets/' + id,
-  receipt: (id = 'rec-001') => 'http://localhost:3005/c/' + id,
-  adminCases: 'http://localhost:3001/cases',
-  adminLedger: 'http://localhost:3001/ledger',
-  adminPayouts: 'http://localhost:3001/payouts',
-  adminReports: 'http://localhost:3001/reports',
-  adminAudit: 'http://localhost:3001/audit',
-  adminStaff: 'http://localhost:3001/staff',
-  adminConfig: 'http://localhost:3001/config',
-}
-
 export const contributionStatusLabels: Record<ContributionStatus, string> = {
   initiated: 'Initiated',
   pending: 'Pending confirmation',

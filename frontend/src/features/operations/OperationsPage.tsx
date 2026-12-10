@@ -2,7 +2,8 @@ import { RevealPhone } from '@/features/admin/RevealPhone'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BarChart, DonutChart, LineChart } from '@/components/ui/DashboardCharts'
 import { StatusChip } from '@/components/ui/StatusChip'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { paths } from '@/config/routes'
 import { readOperationsSection, type OperationsSection } from '@/config/site'
 import { ApiError, getErrorMessage } from '@/lib/api-error'
 import { env } from '@/lib/env'
@@ -2604,59 +2605,9 @@ function WalletWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenCa
 
   return (
     <section className="page-stack">
-      {/* Fidelity Chema Wallet Dedicated Admin Control Hub */}
-      <div style={{ background: '#7f1d1d', color: '#ffffff', padding: '1.25rem 1.5rem', borderRadius: '12px', boxShadow: '0 4px 14px rgba(127, 29, 29, 0.2)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', borderBottom: '1px solid rgba(255,255,255,0.2)', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.2rem', fontWeight: 800 }}>
-              <span>🛡️</span> Fidelity Chema Wallet Administration Hub
-            </div>
-            <div style={{ fontSize: '0.875rem', opacity: 0.9, marginTop: '0.25rem' }}>
-              Official administrative engine running live on <strong>port 3001 (Admin)</strong> and <strong>port 3005 (PWA)</strong>. Click any module below to open its dedicated workflow.
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <a href="http://localhost:3001" target="_blank" rel="noreferrer" className="btn btn--primary" style={{ background: '#ffffff', color: '#7f1d1d', fontWeight: 700, border: 'none' }}>
-              Launch Chema Admin Portal ↗
-            </a>
-            <a href="http://localhost:7600/auth/fidelity-sso?target=/" target="_blank" rel="noreferrer" className="btn btn--outline" style={{ color: '#ffffff', borderColor: '#ffffff', background: 'rgba(255,255,255,0.1)' }}>
-              Open PWA (Auto-SSO) ↗
-            </a>
-          </div>
-        </div>
-
-        {/* Admin Quick Launch Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
-          <a href="http://localhost:3001/cases" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block', transition: 'all 0.2s' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>📋 Case Verification</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>Audit evidence & authority</div>
-          </a>
-          <a href="http://localhost:3001/payouts" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>👥 Maker-Checker Payouts</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>Dual-authorization controls</div>
-          </a>
-          <a href="http://localhost:3001/ledger" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>⚖️ Double-Entry Ledger</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>Immutability & source balances</div>
-          </a>
-          <a href="http://localhost:3001/reports" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>📊 Reconciliation</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>Provider variance & reports</div>
-          </a>
-          <a href="http://localhost:3001/audit" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>🔒 Hash-Chained Audit</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>Tamper-evident log verification</div>
-          </a>
-          <a href="http://localhost:3001/staff" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>🔑 Staff & MFA Roles</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>RBAC & security controls</div>
-          </a>
-          <a href="http://localhost:7600/auth/fidelity-sso?target=/new" target="_blank" rel="noreferrer" style={{ background: 'rgba(255,255,255,0.12)', padding: '0.75rem', borderRadius: '8px', textDecoration: 'none', color: '#ffffff', display: 'block' }}>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>➕ New Wallet Draft (SSO)</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.85, marginTop: '0.2rem' }}>Initiate family wallet auto-logged in</div>
-          </a>
-        </div>
-      </div>
+      <p>
+        <Link className="btn btn--primary" to={paths.accountChemaWallet}>Open Chema Wallet verification and payouts</Link>
+      </p>
 
       <div className="operations__metrics operations__metrics--compact">
         <Metric label="Open funeral cases" value={cases.filter((item) => item.status !== 'closed').length} onClick={() => undefined} />
@@ -2738,16 +2689,6 @@ function WalletWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenCa
                         <button className="link-arrow" type="button" onClick={() => onOpenCase(item.id, 'wallet')}>
                           Open case
                         </button>
-                        <a
-                          href={`http://localhost:3005/c/${contribution.reference || contribution.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="link-arrow"
-                          style={{ color: '#b91c1c', fontWeight: 600 }}
-                          title="View on Real Chema PWA"
-                        >
-                          Receipt ↗
-                        </a>
                       </div>
                     </td>
                   </tr>

@@ -35,11 +35,6 @@ type StoredMemorial = Record<string, unknown> & {
   portraitId?: string | null
 }
 
-function withVisiblePhotos(memorial: StoredMemorial, viewerId?: string): StoredMemorial {
-  if (memorial.published || memorial.ownerId === viewerId) return memorial
-  return { ...memorial, photos: [], portraitId: undefined }
-}
-
 export function createMemorialRouter(): Router {
   const router = Router()
 
@@ -110,7 +105,7 @@ export function createMemorialRouter(): Router {
     res.status(404).json({ code: 'not_found', message: 'Memorial not found.' })
   }
 
-  function visibleTributeMemorial(req: Request<{ slug: string }>, res: Response): StoredMemorial | undefined {
+  function visibleMemorial(req: Request<{ slug: string }>, res: Response): StoredMemorial | undefined {
     const memorial = Array.from(memorialsStore.values()).find((item) => item.slug === req.params.slug)
     if (memorial && (memorial.published || memorial.ownerId === req.sessionUser?.userId)) return memorial
     res.status(404).json({ code: 'not_found', message: 'Memorial not found.' })
@@ -123,57 +118,31 @@ export function createMemorialRouter(): Router {
 
   // GET /api/me/memorials
   router.get('/me/memorials', async (req, res) => {
-    res.json(Array.from(memorialsStore.values(), (memorial) => withVisiblePhotos(memorial, req.sessionUser!.userId)))
+    res.json(Array.from(memorialsStore.values()).filter((memorial) => memorial.ownerId === req.sessionUser!.userId))
   })
 
   // GET /api/me/memorials/:id
   router.get('/me/memorials/:id', async (req, res) => {
-    let item = memorialsStore.get(req.params.id)
-    if (!item) {
-      item = {
-        id: req.params.id,
-        ownerId: req.sessionUser!.userId,
-        slug: `memorial-${req.params.id}`,
-        name: 'In Loving Memory',
-        born: '1960-01-01',
-        died: '2025-01-01',
-        tagline: '',
-        location: '',
-        published: false,
-        biography: '',
-        timeline: [],
-        photos: [],
-        flowers: 0,
-        candles: 0,
-        tributeCount: 0,
-        pendingTributes: 0,
-        createdAt: new Date().toISOString(),
-      }
-      memorialsStore.set(item.id, item)
-    }
-    res.json(withVisiblePhotos(item, req.sessionUser!.userId))
+    const memorial = ownedMemorial(req, res)
+    if (memorial) res.json(memorial)
   })
 
   // GET /api/memorials/:slug
   router.get('/memorials/:slug', async (req, res) => {
-    const item = Array.from(memorialsStore.values()).find((m) => m.slug === req.params.slug)
-    if (!item) {
-      res.status(404).json({ code: 'not_found', message: 'Memorial not found.' })
-      return
-    }
-    res.json(withVisiblePhotos(item, req.sessionUser?.userId))
+    const memorial = visibleMemorial(req, res)
+    if (memorial) res.json(memorial)
   })
 
   // GET /api/memorials/:slug/tributes
   router.get('/memorials/:slug/tributes', (req, res) => {
-    const memorial = visibleTributeMemorial(req, res)
+    const memorial = visibleMemorial(req, res)
     if (!memorial) return
     const tributes = tributesByMemorial.get(memorial.id) ?? []
     res.json(tributes.filter((tribute) => tribute.status === 'approved'))
   })
 
   router.post('/memorials/:slug/tributes', (req, res) => {
-    const memorial = visibleTributeMemorial(req, res)
+    const memorial = visibleMemorial(req, res)
     if (!memorial) return
     const parsed = newTributeSchema.safeParse(req.body)
     if (!parsed.success) {

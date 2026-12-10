@@ -4,6 +4,7 @@
   "description": "Fidelity Life Assurance Platform API (Express + Prisma)",
   "main": "dist/server.js",
   "scripts": {
+    "demo": "tsx scripts/demo.ts",
     "dev": "nodemon --watch src --ext ts --exec \"tsx --use-system-ca src/server.ts\"",
     "build": "tsc",
     "start": "node --use-system-ca dist/server.js",

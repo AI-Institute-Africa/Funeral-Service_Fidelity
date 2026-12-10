@@ -71,6 +71,10 @@ The frontend defaults to the live API (`VITE_API_MODE=live`) and the backend def
 
 Development and deployment requirements are in [frontend/docs/development.md](frontend/docs/development.md).
 
+### Local demo
+
+With Docker running and both projects installed, run `npm run demo` in `backend/`. Your browser opens already signed in with every staff role, with no phone code or second step; http://localhost:3999/users switches to a single-role user. The sign-in page also has **Skip sign-in** buttons for the client and staff views, shown only while the demo is running. It uses a throwaway database with made-up records, listens on your computer only and sends no messages. Press Ctrl+C to remove it. Ports 3000, 3999, 4001 and 55440 must be free.
+
 ## Policy workbook imports
 
 Administrators can upload approved Excel policy workbooks using either supported layout. Signed-in customers can register policy-covered funeral cases or request walk-in coverage consultations; Fidelity administrators can assign coordinators. With explicit reporter consent, the WhatsApp bridge creates a private group for the verified contact and adds assigned Fidelity staff. Customers can invite relatives only after confirming their consent. Cases, assignments, group status, participant consent and audit events are stored server-side.

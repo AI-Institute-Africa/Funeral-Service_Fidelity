@@ -93,9 +93,8 @@ export function ReferAndEarnCard() {
   )
 }
 
-export function ChemaWalletAccountCard({ phone }: { phone?: string }) {
+export function ChemaWalletAccountCard() {
   const [shareOpen, setShareOpen] = useState(false)
-  const ssoUrl = `http://localhost:7600/auth/fidelity-sso?phone=${encodeURIComponent(phone || '')}&target=/new`
   const chemaCases = chemaStore.getState().cases
   const activeChema = chemaCases.find((entry) => entry.activated && entry.contributionToken) ?? chemaCases.find((entry) => Boolean(entry.contributionToken))
   const shareUrl = activeChema?.contributionToken ? `${window.location.origin}${contributePath(activeChema.contributionToken)}` : ''
@@ -111,18 +110,12 @@ export function ChemaWalletAccountCard({ phone }: { phone?: string }) {
         </h2>
       </div>
       <p className="muted" style={{ fontSize: '0.875rem', lineHeight: 1.5, marginBottom: '1rem' }}>
-        Single sign-on active. Collect contributions from relatives and friends worldwide. Funds settle directly into verified digital rails.
+        Collect contributions from relatives and friends. Demonstration only: no money is processed.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        <a
-          href={ssoUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="btn btn--primary btn--sm"
-          style={{ width: '100%', justifyContent: 'center' }}
-        >
-          <Icon name="wallet" size={16} /> Open Chema Wallet (Auto-SSO) →
-        </a>
+        <Link to={paths.accountChemaWallet} className="btn btn--primary btn--sm" style={{ width: '100%', justifyContent: 'center' }}>
+          <Icon name="wallet" size={16} /> Open Chema Wallet
+        </Link>
         {shareUrl && (
           <button
             type="button"

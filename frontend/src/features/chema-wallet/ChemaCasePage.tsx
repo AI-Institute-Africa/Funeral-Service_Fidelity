@@ -162,11 +162,8 @@ export default function ChemaCasePage() {
           <CaseStatusLine item={item} />
           <p className="cw-case-hero__info">{item.funeralInfo}</p>
           <div className="cw-action-row">
-            {active && <a className="btn btn--primary btn--sm" href={'http://localhost:3005/w/' + item.contributionToken + '/give'} target="_blank" rel="noreferrer"><Icon name="wallet" size={16} /> Contribute on Real Chema ↗</a>}
-            {active && <a className="btn btn--outline btn--sm" href={'http://localhost:3005/w/' + item.contributionToken} target="_blank" rel="noreferrer"><Icon name="file" size={16} /> Real Chema Public Page ↗</a>}
-            <a className="btn btn--outline btn--sm" href={`http://localhost:7600/auth/fidelity-sso?phone=${encodeURIComponent(user?.phone || '+263772888999')}&target=/wallets`} target="_blank" rel="noreferrer" style={{borderColor: '#b91c1c', color: '#b91c1c'}}><Icon name="wallet" size={16} /> Switch to Chema PWA (Auto-SSO) ↗</a>
+            {active && <Link className="btn btn--primary btn--sm" to={contributePath(item.contributionToken)}><Icon name="wallet" size={16} /> Open contribution page</Link>}
             <Link className="btn btn--outline btn--sm" to={funeralRecordPath(item.funeralRecordId)}><Icon name="archive" size={16} /> Funeral record</Link>
-            <a className="btn btn--outline btn--sm" href={'http://localhost:3001/cases/' + item.id} target="_blank" rel="noreferrer" style={{borderColor: '#b91c1c', color: '#b91c1c'}}><Icon name="shield" size={16} /> Chema Admin ↗</a>
             {item.coordinator && <span className="cw-inline-note">Coordinator: {item.coordinator.name}</span>}
           </div>
         </div>

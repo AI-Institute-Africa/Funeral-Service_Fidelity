@@ -13,5 +13,7 @@ export const env = {
   apiMode,
   /** True when the app should serve built-in sample data instead of calling the API. */
   useMock: apiMode === 'mock',
+  /** Set only by `npm run demo` in backend/: its page that signs in without a code. Never set in a production build. */
+  demoSignInUrl: import.meta.env.DEV ? import.meta.env.VITE_DEMO_SIGN_IN_URL : undefined,
   apiBaseUrl: (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, ''),
 } as const

@@ -188,7 +188,7 @@ export default function DashboardPage() {
 
         <div className="dashboard__side">
           <div className="reveal" style={{ '--i': 3 } as React.CSSProperties}>
-            <ChemaWalletAccountCard phone={user?.phone} />
+            <ChemaWalletAccountCard />
           </div>
           <div className="reveal" style={{ '--i': 4 } as React.CSSProperties}>
             <ReferAndEarnCard />

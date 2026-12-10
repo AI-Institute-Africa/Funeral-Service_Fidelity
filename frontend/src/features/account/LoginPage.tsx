@@ -275,6 +275,20 @@ export default function LoginPage() {
         </>
       )}
 
+      {env.demoSignInUrl && (
+        <div className="stack">
+          <a className="btn btn--outline btn--lg w-full" href={`${env.demoSignInUrl}/client`}>
+            Skip sign-in as client (demo)
+          </a>
+          <a className="btn btn--outline btn--lg w-full" href={env.demoSignInUrl}>
+            Skip sign-in as staff (demo)
+          </a>
+          <p className="auth-alt">
+            <a href={`${env.demoSignInUrl}/users`}>Choose a demo role instead</a>
+          </p>
+        </div>
+      )}
+
       <p className="auth-alt">
         New here? <Link to={paths.signup}>Create an account</Link>
       </p>
