@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router-dom'
 import { ErrorBoundary } from '@/app/ErrorBoundary'
+import { AssistantLauncher } from '@/features/assistant/AssistantLauncher'
 import { HomeHeader } from './HomeHeader'
 import { SampleNotice } from './SampleNotice'
 import { SiteFooter } from './SiteFooter'
@@ -18,6 +19,7 @@ export function HomeLayout() {
         </ErrorBoundary>
       </main>
       <SiteFooter />
+      <AssistantLauncher />
     </div>
   )
 }
