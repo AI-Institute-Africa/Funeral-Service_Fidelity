@@ -34,6 +34,9 @@ function readWhatsAppBusinessNumber(raw: string | undefined): string {
 }
 
 const demoMode = readDemoMode(import.meta.env.VITE_DEMO_MODE)
+/** A hosted demo: the real API and a database of made-up records, with skip-sign-in buttons served by the API's /api/demo. */
+const hostedDemo = import.meta.env.VITE_HOSTED_DEMO === 'true'
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
 const apiMode = resolveApiMode(import.meta.env.VITE_API_MODE, import.meta.env.PROD, demoMode)
 
 export const env = {
@@ -41,8 +44,9 @@ export const env = {
   demoMode,
   /** True when the app should serve built-in sample data instead of calling the API. */
   useMock: apiMode === 'mock',
-  /** Set by the throwaway local demo launcher; never set in a production build. */
-  demoSignInUrl: import.meta.env.DEV ? import.meta.env.VITE_DEMO_SIGN_IN_URL : undefined,
-  apiBaseUrl: (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, ''),
+  hostedDemo,
+  /** The local demo launcher sets it in development; a production build gets it only by opting in with VITE_HOSTED_DEMO=true. */
+  demoSignInUrl: import.meta.env.DEV ? import.meta.env.VITE_DEMO_SIGN_IN_URL : hostedDemo ? `${apiBaseUrl}/demo` : undefined,
+  apiBaseUrl,
   whatsappBusinessNumber: readWhatsAppBusinessNumber(import.meta.env.VITE_WHATSAPP_BUSINESS_NUMBER),
 } as const

@@ -24,6 +24,8 @@ export const env = {
   /** Staff are signed out after this many minutes without activity. */
   staffIdleMinutes: Number(process.env.STAFF_IDLE_MINUTES || 15),
   frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:3000',
+  /** Hosted demo only: mounts /api/demo so visitors can skip sign-in as a seeded persona. Never enable next to real data. */
+  demoSignIn: process.env.DEMO_SIGNIN_ENABLED === 'true',
   databasePoolMax: Number(process.env.DATABASE_POOL_MAX || 5),
   queueSchema: process.env.PGBOSS_SCHEMA || 'pgboss',
   livestream: {

@@ -276,6 +276,11 @@ export default function LoginPage() {
 
       {env.demoSignInUrl && (
         <div className="stack">
+          {env.hostedDemo && (
+            <Callout tone="info">
+              Public demo: this site holds made-up records only. Do not enter real personal or policy information.
+            </Callout>
+          )}
           <a className="btn btn--outline btn--lg w-full" href={`${env.demoSignInUrl}/client`}>
             Skip sign-in as client (demo)
           </a>

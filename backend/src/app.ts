@@ -22,6 +22,7 @@ import { createMarketplaceRouter } from './routes/marketplaceRoutes'
 import { createResourceRouter } from './routes/resourceRoutes'
 import { createFuneralTaskRouter } from './routes/funeralTaskRoutes'
 import { createStaffRouter } from './routes/staffRoutes'
+import { createDemoRouter } from './demo/demoRoutes'
 
 /** Builds the API app; the optional alert queue connects lazily on the first dispatch. */
 export async function createApp() {
@@ -36,6 +37,12 @@ export async function createApp() {
   app.use(express.json())
   app.use(express.urlencoded({ extended: false })) // Twilio and Africa's Talking post forms
   app.use(requestLogger)
+  // Responses depend on the signed-in user, so no cache in front of the API (such as a host's nginx) may store them.
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    res.vary('Cookie')
+    next()
+  })
   app.use('/api', loadSessionUser)
 
   app.get('/', (_req, res) => {
@@ -66,6 +73,8 @@ export async function createApp() {
   app.use('/api/whatsapp', createWhatsAppRouter())
   app.use('/api/erp', createErpRouter())
   app.use('/api/admin/staff', createStaffRouter())
+
+  if (env.demoSignIn) app.use('/api/demo', createDemoRouter())
 
   const alerts = await createAlertsRuntime()
   if (alerts) {
