@@ -15,6 +15,12 @@ describe('API mode configuration', () => {
     expect(() => resolveApiMode('mock', true)).toThrow(/only supported for local development/)
   })
 
+  it('allows production mock mode only when the explicit demo flag is enabled', () => {
+    expect(resolveApiMode('mock', true, true)).toBe('mock')
+    expect(() => resolveApiMode('mock', true, false)).toThrow(/only supported for local development/)
+    expect(() => resolveApiMode('live', true, true)).toThrow(/requires VITE_API_MODE=mock/)
+  })
+
   it('rejects invalid modes', () => {
     expect(() => resolveApiMode('offline', false)).toThrow(/Expected one of: mock, live/)
   })

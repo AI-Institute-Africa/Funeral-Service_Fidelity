@@ -83,6 +83,8 @@ For a local demonstration, run `cd backend && npm run demo`. It starts a throwaw
 
 Development and deployment requirements are in [frontend/docs/development.md](frontend/docs/development.md).
 
+To publish the static public demo on Render, follow [frontend/docs/demo-deployment.md](frontend/docs/demo-deployment.md). It uses browser-local sample data only and is not a production service.
+
 ## Policy workbook imports
 
 Administrators can upload approved Excel policy workbooks using either supported layout. Signed-in customers can register policy-covered funeral cases or request walk-in coverage consultations; Fidelity administrators can assign coordinators. With explicit reporter consent, the WhatsApp bridge creates a private group for the verified contact and adds assigned Fidelity staff. Customers can invite relatives only after confirming their consent. Cases, assignments, group status, participant consent and audit events are stored server-side.

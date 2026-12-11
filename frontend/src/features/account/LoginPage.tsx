@@ -140,6 +140,22 @@ export default function LoginPage() {
         Customers go to My Account. Fidelity staff and administrators use the staff portal; staff accounts are issued by Fidelity and require multi-factor authentication. Funeral providers use their provider portal.
       </p>
 
+      {env.demoMode && (
+        <Callout tone="info">
+          Public demo: all records are sample data stored only in this browser. Do not enter real personal or policy information.
+        </Callout>
+      )}
+
+      {env.demoMode && (
+        <DemoPersonas
+          disabled={demoSignIn.isPending}
+          pendingId={demoSignIn.isPending ? demoSignIn.variables : undefined}
+          onPick={(persona) =>
+            demoSignIn.mutate(persona.user.id, { onSuccess: (signedIn) => navigate(destinationFor(signedIn.role)) })
+          }
+        />
+      )}
+
       {/* Auth method tabs */}
       <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '2px solid #e5e7eb', marginBottom: '1.25rem' }}>
         {([
@@ -272,7 +288,7 @@ export default function LoginPage() {
         </div>
       )}
 
-      {env.useMock && (
+      {env.useMock && !env.demoMode && (
         <DemoPersonas
           disabled={demoSignIn.isPending}
           pendingId={demoSignIn.isPending ? demoSignIn.variables : undefined}
