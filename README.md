@@ -16,7 +16,7 @@ A digital home for families in Zimbabwe and the diaspora when they lose someone.
 
 ### Start a funeral case or request cover
 
-At `/funeral-support`, a policyholder or relative can enter a policy number, review the matched sample policy and covered members, then submit funeral details and a service checklist. Fidelity staff review policy terms and assign the case stages. A walk-in client can select a plan and requested services, then submit online or ask to complete the application at a Fidelity office.
+At `/funeral-support`, a policyholder or relative can enter a policy number, review the matched sample policy and covered members, then submit funeral details for Fidelity review. A request to discuss new funeral cover is a separate consultation and is not a cash funeral case. In Funeral Operations, cash walk-ins without a policy follow the showroom quotation path; policy-covered cases follow the funeral claim form path. Staff can record either path for a client visiting a Fidelity office.
 
 ### Get help straight away
 
@@ -65,21 +65,27 @@ A staff portal at `/provider-portal` for administrators and funeral service prov
 
 Switching a provider off stops new requests going to them and hides their products from the marketplace.
 
+### Funeral quotations and invoices
+
+The staff portal's **Services & products** catalogue is the showroom price list. Authorized staff maintain the available item, category, unit, description and Fidelity-approved unit price. Cash funeral cases use **Quotes & payments** to prepare an itemized quotation from active, priced catalogue items. Totals are calculated from server prices, and each saved quotation keeps its original unit-price snapshot. Staff can issue and print the quotation, record the customer's acceptance, then create and print an invoice. Policy-covered cases use the funeral claim form and do not enter the cash showroom quotation path.
+
+Apply the quotation catalogue migration and regenerate Prisma Client before using this module: run `npm run db:migrate` and `npm run db:generate` in `backend`. Add the actual approved Fidelity prices before issuing quotes; the scanned quotation form contains service names but no prices. This module covers quotation and invoice records, not payment processing.
+
+### Official funeral forms
+
+Open a case and select **Official forms** to complete, save as draft, mark completed, record signed paper copies, and print the case forms. The digital fields follow the supplied death claim, body removal, body identification and receipt, mortuary/items sign-off, service form, vehicle checklist, and client feedback forms. The service form prints its client/funeral details as the front and its taken/returned equipment, security handover, vehicle comments and feedback as the reverse. The quotation/estimate is created and printed from **Quotes & payments** using the approved catalogue rather than entering prices into a free-form document. Staff must enter approved catalogue prices; the supplied quotation scan does not contain prices.
+
+Operational form data is stored on the case record. Completing a form marks its corresponding case-document entries as received, but never auto-verifies them. A recorded “signed” status is an administrative record of the signatory names and paper-copy check; it is not a cryptographic electronic signature. Apply the operational-forms database migration before deploying this case form storage. Demo catalogue entries are unpriced until authorized staff add Fidelity-approved prices.
+
 ## Run the application
 
 The frontend defaults to the live API (`VITE_API_MODE=live`) and the backend defaults to port 4000. Configure the database, secure session secret, live SMS provider, and WhatsApp bridge before starting customer or staff services. Do not use sample policy or demo identity information in a production deployment.
 
 Development and deployment requirements are in [frontend/docs/development.md](frontend/docs/development.md).
 
-### Local demo
-
-With Docker running and both projects installed, run `npm run demo` in `backend/`. Your browser opens already signed in with every staff role, with no phone code or second step; http://localhost:3999/users switches to a single-role user. The sign-in page also has **Skip sign-in** buttons for the client and staff views, shown only while the demo is running. It uses a throwaway database with made-up records, listens on your computer only and sends no messages. Press Ctrl+C to remove it. Ports 3000, 3999, 4001 and 55440 must be free.
-
 ## Policy workbook imports
 
 Administrators can upload approved Excel policy workbooks using either supported layout. Signed-in customers can register policy-covered funeral cases or request walk-in coverage consultations; Fidelity administrators can assign coordinators. With explicit reporter consent, the WhatsApp bridge creates a private group for the verified contact and adds assigned Fidelity staff. Customers can invite relatives only after confirming their consent. Cases, assignments, group status, participant consent and audit events are stored server-side.
-
-In the staff operations timeline, a cash funeral case follows consultation, showroom quotation and service forms. A policy-covered funeral case follows the claim and service-form path and does not include a showroom quotation. A walk-in request for new policy cover remains a separate consultation, not a cash funeral case.
 
 The after-funeral survey is ready to send as soon as a case reaches Completed or Closed in Funeral Operations and its stages and tasks are finished. The WhatsApp bridge sends the invitation to the active, consented case group. The link accepts feedback for seven days after sending. Admins can review the status and responses under Survey results in the Case Workspace or expand the survey section in Funeral cases.
 

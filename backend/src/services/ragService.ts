@@ -4,6 +4,7 @@ export interface RAGQueryOptions {
   query: string
   history?: Array<{ role: 'user' | 'assistant'; content: string }>
   topK?: number
+  useExternalModel?: boolean
 }
 
 export interface RAGResponse {
@@ -147,7 +148,7 @@ export async function answerCustomerQuery(options: RAGQueryOptions): Promise<RAG
   const context = retrievedDocs.map((d) => `### ${d.title}\n${d.content}`).join('\n\n')
 
   // 3. Attempt external LLM
-  const externalAnswer = await callExternalLLM(query, context)
+  const externalAnswer = options.useExternalModel === false ? null : await callExternalLLM(query, context)
   if (externalAnswer) {
     return {
       answer: externalAnswer,

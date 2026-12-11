@@ -3,22 +3,15 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Section } from '@/components/ui/Section'
 import { StatusChip } from '@/components/ui/StatusChip'
 import { paths } from '@/config/routes'
+import { usePolicy } from '@/features/account/queries'
 import { useAuth } from '@/features/auth'
 import { plans, TOWNS } from '@/features/plans'
 import { ApiError } from '@/lib/api-error'
-import { get } from '@/lib/http'
 import { FUNERAL_SERVICE_OPTIONS } from './intake'
-import { submitFuneralCase, type FuneralCaseRecord } from './cases-api'
+import { getPolicyDetails, submitFuneralCase, type FuneralCaseRecord, type PolicyLookupRecord } from './cases-api'
 import './intake.css'
 
 type IntakeMode = 'report' | 'apply'
-type PolicyMatch = {
-  number: string
-  holderName: string
-  status: string
-  planName: string
-  beneficiaries: { name: string; relationship: string }[]
-}
 const MAX_DATE = new Date().toISOString().slice(0, 10)
 
 function isUnresolvedPolicy(error: unknown): boolean {
@@ -27,11 +20,13 @@ function isUnresolvedPolicy(error: unknown): boolean {
 
 function IntakePage() {
   const { user, isLoading } = useAuth()
+  const linkedPolicyQuery = usePolicy(Boolean(user))
+  const linkedPolicy = linkedPolicyQuery.data ?? null
   const navigate = useNavigate()
   const [mode, setMode] = useState<IntakeMode>('report')
   const [applicationChannel, setApplicationChannel] = useState<'online' | 'at-fidelity'>('online')
   const [policyNumber, setPolicyNumber] = useState('')
-  const [policy, setPolicy] = useState<PolicyMatch | null>(null)
+  const [policy, setPolicy] = useState<PolicyLookupRecord | null>(null)
   const [deceasedName, setDeceasedName] = useState('')
   const [policyCheckMessage, setPolicyCheckMessage] = useState('')
   const [checking, setChecking] = useState(false)
@@ -41,6 +36,14 @@ function IntakePage() {
   const [busy, setBusy] = useState(false)
   const [burialOrderDoc, setBurialOrderDoc] = useState<{ fileName: string; dataUrl?: string } | null>(null)
   const [policeClearanceDoc, setPoliceClearanceDoc] = useState<{ fileName: string; dataUrl?: string } | null>(null)
+  const activePolicy = linkedPolicy ?? policy
+  const activePolicyNumber = linkedPolicy?.number ?? policyNumber
+  const linkedPolicyLoading = Boolean(user) && (
+    linkedPolicyQuery.isPending || (linkedPolicyQuery.isFetching && linkedPolicyQuery.data === null)
+  )
+  const activeDeceasedName = linkedPolicy?.beneficiaries.length === 1
+    ? linkedPolicy.beneficiaries[0]!.name
+    : deceasedName
 
   const readDocFile = (file: File | undefined, setter: (v: { fileName: string; dataUrl?: string } | null) => void) => {
     if (!file) { setter(null); return }
@@ -65,8 +68,13 @@ function IntakePage() {
     setPolicyCheckMessage('')
     setError('')
     try {
-      const found = await get<PolicyMatch>(`/me/policies/${encodeURIComponent(policyNumber.trim())}`)
+      const found = await getPolicyDetails(policyNumber)
+      if (!found) {
+        setPolicyCheckMessage('We could not show policy details for this account. If you are an authorized relative, you can still submit the policy number and deceased person for secure Fidelity verification.')
+        return
+      }
       setPolicy(found)
+      setPolicyNumber(found.number)
       if (found.beneficiaries.length === 1) setDeceasedName(found.beneficiaries[0]!.name)
       setPolicyCheckMessage('Policy details were retrieved for your account. Fidelity will confirm eligibility as part of case review.')
     } catch (caught) {
@@ -105,7 +113,7 @@ function IntakePage() {
         serviceLocation: String(form.get('serviceLocation') ?? '').trim() || undefined,
         funeralAt: String(form.get('funeralAt') ?? '') ? new Date(String(form.get('funeralAt'))).toISOString() : undefined,
         funeralLocation: String(form.get('funeralLocation') ?? '').trim() || undefined,
-        policyNumber: mode === 'report' ? (policyNumber.trim() || undefined) : undefined,
+        policyNumber: mode === 'report' ? (activePolicyNumber.trim() || undefined) : undefined,
         contactPhone: user.phone,
         requestedPlan: mode === 'apply' ? String(form.get('requestedPlan') ?? '') : undefined,
         applicationChannel: mode === 'apply' ? String(form.get('applicationChannel') ?? '') as 'online' | 'at-fidelity' : undefined,
@@ -180,36 +188,73 @@ function IntakePage() {
             {error && <p className="intake__error" role="alert">{error}</p>}
 
             {mode === 'report' && (
-              <section className="card intake__panel">
-                <p className="eyebrow">Existing policy</p>
-                <h2>Verify policy details</h2>
-                <p>Enter the policy number. If your account is linked to it, covered members and policy details will be fetched. An authorized relative can still submit details for Fidelity to verify without exposing policy information.</p>
-                <form className="intake__lookup" onSubmit={(event) => void checkPolicy(event)}>
-                  <label className="field">
-                    <span className="field__label">Policy number</span>
-                    <input className="input" value={policyNumber} onChange={(event) => {
-                      setPolicyNumber(event.target.value.toUpperCase())
-                      setPolicy(null)
-                      setDeceasedName('')
-                      setPolicyCheckMessage('')
-                    }} required maxLength={40} autoCapitalize="characters" />
-                  </label>
-                  <button className="btn btn--primary" type="submit" disabled={!policyNumber.trim() || checking}>{checking ? 'Checking…' : 'Check policy'}</button>
-                </form>
-                {policy && (
+              linkedPolicyLoading ? (
+                <section className="card intake__panel" role="status">Loading your linked policy…</section>
+              ) : linkedPolicyQuery.isError ? (
+                <section className="card intake__panel" role="alert">
+                  <p>We could not load your linked policy. Retry before continuing; this does not mean that no policy is linked.</p>
+                  <button className="btn btn--outline" type="button" onClick={() => void linkedPolicyQuery.refetch()}>Reload linked policy</button>
+                </section>
+              ) : linkedPolicy ? (
+                <section className="card intake__panel">
+                  <p className="eyebrow">Existing policy</p>
+                  <h2>Using your linked policy</h2>
+                  <p>This policy is already linked to your account, so you do not need to enter or verify it again. Fidelity will review claim eligibility as part of case processing.</p>
                   <div className="intake__policy" role="status">
                     <div className="intake__policy-heading">
-                      <div><strong>{policy.number} · {policy.planName}</strong><span>Policyholder: {policy.holderName}</span></div>
-                      <StatusChip tone={policy.status === 'active' ? 'success' : 'warning'}>{policy.status}</StatusChip>
+                      <div><strong>{linkedPolicy.number} · {linkedPolicy.planName}</strong><span>Policyholder: {linkedPolicy.holderName}</span></div>
+                      <StatusChip tone={linkedPolicy.status === 'active' ? 'success' : 'warning'}>{linkedPolicy.status}</StatusChip>
                     </div>
-                    <p>Covered members: {policy.beneficiaries.map((member) => `${member.name} (${member.relationship})`).join(', ') || 'No members listed'}</p>
-                    <small>This lookup does not confirm claim eligibility. Fidelity will review policy terms, payment history and waiting periods.</small>
+                    <dl className="intake__policy-details">
+                      <div><dt>Benefit amount</dt><dd>US${linkedPolicy.coverAmount.toLocaleString()}</dd></div>
+                      <div><dt>Monthly premium</dt><dd>US${linkedPolicy.monthlyPremium.toLocaleString()}</dd></div>
+                      <div><dt>Policy start date</dt><dd>{linkedPolicy.startDate}</dd></div>
+                      <div><dt>Months paid</dt><dd>{linkedPolicy.monthsPaid}</dd></div>
+                      <div><dt>Waiting period</dt><dd>{linkedPolicy.waitingPeriodMonths} months</dd></div>
+                    </dl>
+                    <p>Covered members: {linkedPolicy.beneficiaries.map((member) => `${member.name} (${member.relationship}, ${member.share}%)`).join(', ') || 'No members listed'}</p>
                   </div>
-                )}
-                {policyCheckMessage && <p className="muted" role="status">{policyCheckMessage}</p>}
-              </section>
+                </section>
+              ) : (
+                <section className="card intake__panel">
+                  <p className="eyebrow">Policy not linked</p>
+                  <h2>Enter an existing policy</h2>
+                  <p>If this policy is not linked to your account, enter its number to check whether details are available. An authorized relative can still submit details for Fidelity to verify privately.</p>
+                  <form className="intake__lookup" onSubmit={(event) => void checkPolicy(event)}>
+                    <label className="field">
+                      <span className="field__label">Policy number</span>
+                      <input className="input" value={policyNumber} onChange={(event) => {
+                        setPolicyNumber(event.target.value.toUpperCase())
+                        setPolicy(null)
+                        setDeceasedName('')
+                        setPolicyCheckMessage('')
+                      }} required maxLength={40} autoCapitalize="characters" />
+                    </label>
+                    <button className="btn btn--primary" type="submit" disabled={!policyNumber.trim() || checking}>{checking ? 'Checking…' : 'Check policy'}</button>
+                  </form>
+                  {policy && (
+                    <div className="intake__policy" role="status">
+                      <div className="intake__policy-heading">
+                        <div><strong>{policy.number} · {policy.planName}</strong><span>Policyholder: {policy.holderName}</span></div>
+                        <StatusChip tone={policy.status === 'active' ? 'success' : 'warning'}>{policy.status}</StatusChip>
+                      </div>
+                      <dl className="intake__policy-details">
+                        <div><dt>Benefit amount</dt><dd>US${policy.coverAmount.toLocaleString()}</dd></div>
+                        <div><dt>Monthly premium</dt><dd>US${policy.monthlyPremium.toLocaleString()}</dd></div>
+                        <div><dt>Policy start date</dt><dd>{policy.startDate}</dd></div>
+                        <div><dt>Months paid</dt><dd>{policy.monthsPaid}</dd></div>
+                        <div><dt>Waiting period</dt><dd>{policy.waitingPeriodMonths} months</dd></div>
+                      </dl>
+                      <p>Covered members: {policy.beneficiaries.map((member) => `${member.name} (${member.relationship}${member.share === undefined ? '' : `, ${member.share}%`})`).join(', ') || 'No members listed'}</p>
+                      <small>This lookup does not confirm claim eligibility. Fidelity will review policy terms, payment history and waiting periods.</small>
+                    </div>
+                  )}
+                  {policyCheckMessage && <p className="muted" role="status">{policyCheckMessage}</p>}
+                </section>
+              )
             )}
 
+            {(mode === 'apply' || (!linkedPolicyLoading && !linkedPolicyQuery.isError)) && (
             <form className="card intake__panel intake__form" onSubmit={(event) => void submitCase(event)}>
               <p className="eyebrow">{mode === 'report' ? 'Funeral case details' : 'New cover consultation'}</p>
               <h2>{mode === 'report' ? 'Tell us about the funeral' : 'Request a plan consultation'}</h2>
@@ -217,13 +262,13 @@ function IntakePage() {
 
               {mode === 'report' ? (
                 <>
-                  <input type="hidden" name="policyNumber" value={policyNumber} />
+                  <input type="hidden" name="policyNumber" value={activePolicyNumber} />
                   <div className="intake__grid">
                     <label className="field"><span className="field__label">Deceased person</span>
-                      {policy ? (
-                        <select className="select" name="deceasedName" value={deceasedName} onChange={(event) => setDeceasedName(event.target.value)} required>
+                      {activePolicy && activePolicy.beneficiaries.length > 0 ? (
+                        <select className="select" name="deceasedName" value={activeDeceasedName} onChange={(event) => setDeceasedName(event.target.value)} required>
                           <option value="" disabled>Choose a covered member</option>
-                          {policy.beneficiaries.map((member) => <option key={`${member.name}-${member.relationship}`} value={member.name}>{member.name} · {member.relationship}</option>)}
+                          {activePolicy.beneficiaries.map((member) => <option key={`${member.name}-${member.relationship}`} value={member.name}>{member.name} · {member.relationship}</option>)}
                         </select>
                       ) : (
                         <input className="input" name="deceasedName" value={deceasedName} onChange={(event) => setDeceasedName(event.target.value)} required maxLength={120} />
@@ -278,6 +323,7 @@ function IntakePage() {
                 {busy ? 'Submitting securely…' : mode === 'report' ? 'Submit funeral case' : 'Submit cover consultation'}
               </button>
             </form>
+            )}
           </>
         )}
       </div>

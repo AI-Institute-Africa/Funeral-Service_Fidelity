@@ -94,6 +94,7 @@ and the code `123456`:
 | `+263771234567` | Rutendo Moyo, customer, policy FLA-204815 already linked and one open request |
 | `+263772000111` | Tafara Ncube, customer, no policy. Link FLA-318227 with ID `08-765432-B-15` |
 | `+263773000333` | Nomsa Ndlovu, administrator (see [Staff portal](#staff-portal)) |
+| `+263771417719` | Takudzwa Kuwenyi, demo administrator |
 | `+263773000222` | Chipo Dube, provider staff for Harare Funeral Care (a funeral director) |
 | `+263773000444` | Farai Chigumba, provider staff for Msasa Florists (a marketplace vendor) |
 

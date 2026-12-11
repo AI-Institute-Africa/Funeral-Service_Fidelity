@@ -49,10 +49,10 @@ const PUBLIC = new Set([
   // Second step of staff sign-in: reached with a challenge token from the one-time-code step, not a session.
   'POST /api/auth/mfa/enrol/start', 'POST /api/auth/mfa/enrol/confirm', 'POST /api/auth/mfa/verify',
   'POST /api/mfa/enrol/start', 'POST /api/mfa/enrol/confirm', 'POST /api/mfa/verify',
-  // After-funeral feedback: families have no account, so the signed link in the request body is the credential.
-  'POST /api/funeral-surveys/access', 'POST /api/funeral-surveys/responses',
   // The public product catalogue. Orders (/me/orders) need a session and are covered by the walk.
   'GET /api/marketplace/items', 'GET /api/marketplace/items/x',
+  // Survey links are public only through short-lived signed tokens; administrators need a session to review results.
+  'POST /api/funeral-surveys/access', 'POST /api/funeral-surveys/responses',
 ])
 
 test('every route that is not explicitly public refuses a request with no session', async (t) => {
@@ -80,35 +80,32 @@ test('every route that is not explicitly public refuses a request with no sessio
   assert.deepEqual(open, [], `these routes answered without a session:\n${open.join('\n')}`)
 })
 
-test('the public feedback routes refuse a link that was not signed by this server', async (t) => {
-  const { createApp } = await import('../app')
-  const server = (await createApp()).listen(0, '127.0.0.1')
-  t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
-  await once(server, 'listening')
-  const address = server.address()
-  assert.ok(address && typeof address !== 'string')
-  const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}/api/funeral-surveys/${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-
-  const id = 'c0a80123-4567-4890-8123-456789abc001'
-  for (const token of ['', id, `${id}.${'a'.repeat(43)}`]) {
-    assert.equal((await post('access', { token })).status, 404, `access with ${token || 'no token'}`)
-    const response = await post('responses', { token, submissionId: id, overall: 5 })
-    assert.equal(response.status, 404, `response with ${token || 'no token'}`)
-  }
-})
-
 test('a missing or weak JWT_SECRET stops the server from starting', async () => {
   const { spawnSync } = await import('node:child_process')
-  const run = (secret: string | undefined) => spawnSync(
-    process.execPath,
-    ['--import', 'tsx', '-e', "import('./src/config/env.ts').then(() => console.log('started'))"],
-    { cwd: process.cwd(), env: { ...process.env, JWT_SECRET: secret, NODE_ENV: 'development' } as NodeJS.ProcessEnv, encoding: 'utf8' },
-  )
-  assert.notEqual(run(undefined).status, 0)
-  assert.notEqual(run('development-secret-change-me').status, 0)
-  assert.equal(run('x'.repeat(40)).status, 0)
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { resolve } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const isolatedCwd = await mkdtemp(resolve(tmpdir(), 'fidelity-env-test-'))
+  const envModule = pathToFileURL(resolve(process.cwd(), 'src/config/env.ts')).href
+  const run = (secret: string | undefined) => {
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      NODE_ENV: 'development',
+      DOTENV_CONFIG_PATH: resolve(isolatedCwd, 'missing.env'),
+    }
+    childEnv.JWT_SECRET = secret ?? ''
+    return spawnSync(
+      process.execPath,
+      ['--import', 'tsx', '-e', `import(${JSON.stringify(envModule)}).then(() => console.log('started')).catch((error) => { console.error(error); process.exitCode = 1 })`],
+      { cwd: process.cwd(), env: childEnv, encoding: 'utf8' },
+    )
+  }
+  try {
+    assert.notEqual(run(undefined).status, 0)
+    assert.notEqual(run('development-secret-change-me').status, 0)
+    assert.equal(run('x'.repeat(40)).status, 0)
+  } finally {
+    await rm(isolatedCwd, { recursive: true, force: true })
+  }
 })

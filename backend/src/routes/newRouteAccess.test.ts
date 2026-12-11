@@ -17,9 +17,30 @@ type Assignment = { role: string; branchId: string | null }
 const writes: string[] = []
 
 const model = (name: string) => new Proxy({}, {
-  get: (_target, method: string) => async (args?: { where?: { id?: string } }) => {
+  get: (_target, method: string) => async (args?: { where?: { id?: string }; data?: Record<string, unknown> }) => {
     if (/^(create|update|upsert|delete)/.test(method)) {
       writes.push(`${name}.${method}`)
+      if (name === 'funeralCaseTask' && method === 'create') {
+        const data = args?.data ?? {}
+        const now = new Date()
+        return {
+          ...data,
+          dueAt: data.dueAt ?? null,
+          completedAt: null,
+          createdAt: now,
+          updatedAt: now,
+          assignee: { id: data.assignedToUserId, phoneNumber: null, adminProfile: null },
+          case: { id: data.caseId, reference: 'CASE-1', whatsappConsentAt: null, whatsappGroup: null },
+          updates: [{
+            id: 'update-1',
+            status: 'ASSIGNED',
+            source: 'ADMIN',
+            note: 'Task assigned.',
+            createdAt: now,
+            actor: null,
+          }],
+        }
+      }
       return { id: ID }
     }
     if (method === 'findMany') return []

@@ -1291,6 +1291,7 @@ model OperationCase {
   checklist       Json     @default("[]")
   documents       Json     @default("[]")
   movements       Json     @default("[]")
+  operationalForms Json    @default("[]") @map("operational_forms")
   quotes          Json     @default("[]")
   payments        Json     @default("[]")
   contributions   Json     @default("[]")
@@ -1365,6 +1366,9 @@ model OperationCatalogueItem {
   name        String
   category    String
   description String   @default("")
+  unit        String   @default("unit")
+  price       Decimal? @db.Decimal(12, 2)
+  currency    String   @default("USD") @db.VarChar(3)
   active      Boolean  @default(true)
   createdAt   DateTime @default(now()) @map("created_at")
 

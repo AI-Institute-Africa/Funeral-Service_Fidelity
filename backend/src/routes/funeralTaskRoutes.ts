@@ -71,8 +71,8 @@ function bridgeChannelStatus(
 }
 
 function hasActiveConsentedGroup(task: FuneralTaskRecord): boolean {
-  const group = task.case.whatsappGroup
-  return Boolean(task.case.whatsappConsentAt && group?.status === 'ACTIVE' && group.groupJid)
+  const group = task.case?.whatsappGroup
+  return Boolean(task.case?.whatsappConsentAt && group?.status === 'ACTIVE' && group.groupJid)
 }
 
 async function notifyTask(task: FuneralTaskRecord, sendStaff: boolean): Promise<{ staff: ChannelStatus; group: ChannelStatus }> {

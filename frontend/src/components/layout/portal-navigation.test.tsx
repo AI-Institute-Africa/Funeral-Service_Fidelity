@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { paths } from '@/config/routes'
+import { portalNav } from '@/config/site'
 import { demoPersonas } from '@/features/auth'
-import { DEMO_ADMIN_ACCESS } from '@/features/auth/access'
+import { DEMO_ADMIN_ACCESS, DEMO_STAFF_ACCESS, NO_ACCESS } from '@/features/auth/access'
 import { meQueryKey, PRIVATE_QUERY_ROOT } from '@/features/auth/queries'
 import OperationsPage from '@/features/operations/OperationsPage'
 import { AccountLayout } from './AccountLayout'
@@ -30,6 +31,35 @@ function renderOperations(search: string) {
 }
 
 describe('funeral operations navigation', () => {
+  it('shows Chema Wallet to finance-authorized administrators only', () => {
+    const administratorLinks = portalNav('admin', undefined, DEMO_ADMIN_ACCESS)
+      .flatMap((item) => ('items' in item ? item.items : [item]))
+    const restrictedAdministratorLinks = portalNav('admin', undefined, NO_ACCESS)
+      .flatMap((item) => ('items' in item ? item.items : [item]))
+    const providerLinks = portalNav('provider', undefined, DEMO_ADMIN_ACCESS)
+      .flatMap((item) => ('items' in item ? item.items : [item]))
+    const staffLinks = portalNav('staff', undefined, DEMO_STAFF_ACCESS)
+      .flatMap((item) => ('items' in item ? item.items : [item]))
+
+    expect(administratorLinks).toContainEqual(expect.objectContaining({
+      label: 'Chema Wallet',
+      to: paths.accountChemaWallet,
+    }))
+    expect(administratorLinks).toContainEqual(expect.objectContaining({
+      label: 'Quotations & payments',
+      to: `${paths.portalOperations}?section=finance`,
+    }))
+    expect(restrictedAdministratorLinks).not.toContainEqual(expect.objectContaining({ label: 'Chema Wallet' }))
+    expect(restrictedAdministratorLinks).not.toContainEqual(expect.objectContaining({ label: 'Quotations & payments' }))
+    expect(providerLinks).not.toContainEqual(expect.objectContaining({ label: 'Chema Wallet' }))
+    expect(staffLinks).toContainEqual(expect.objectContaining({
+      label: 'Funeral cases',
+      to: `${paths.portalOperations}?section=cases`,
+    }))
+    expect(staffLinks).not.toContainEqual(expect.objectContaining({ label: 'Chema Wallet' }))
+    expect(staffLinks).not.toContainEqual(expect.objectContaining({ label: 'Users and roles' }))
+  })
+
   it.each([
     ['?section=cases', '?section=cases', 'Funeral cases'],
     ['?section=cases&type=cash-walk-in', '?section=cases', 'Funeral cases'],

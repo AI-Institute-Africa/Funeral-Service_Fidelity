@@ -53,7 +53,16 @@
     background: linear-gradient(180deg, var(--color-accent-tint), var(--color-surface));
   }
 
-  .quote-card { position: sticky; top: calc(var(--header-h) + var(--space-3)); }
+  .quote-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+    gap: var(--space-6);
+    align-items: center;
+  }
+
+  .quote-section__intro { max-width: 48ch; }
+  .quote-section__intro > p { margin-top: var(--space-4); }
+  .quote-card { width: 100%; max-width: 560px; justify-self: end; }
   .quote-card__header { margin-bottom: 18px; }
   .quote-card h3 { margin-top: var(--space-2); font-size: 1.5rem; }
   .quote-form { display: grid; gap: var(--space-3); }
@@ -74,7 +83,8 @@
   .quote-summary strong { color: var(--color-heading); font-size: var(--text-xl); }
 
   @media (max-width: 960px) {
-    .quote-card { position: static; }
+    .quote-section { grid-template-columns: 1fr; }
+    .quote-card { max-width: none; }
   }
 
   @media (max-width: 640px) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { can, DEMO_ADMIN_ACCESS, NO_ACCESS, type Access } from './access'
+import { can, DEMO_ADMIN_ACCESS, DEMO_STAFF_ACCESS, NO_ACCESS, type Access } from './access'
 
 const driver: Access = {
   assignments: [{ role: 'DRIVER', branchId: null }],
@@ -31,5 +31,11 @@ describe('can', () => {
   it('lets any one of several roles grant the action', () => {
     expect(can(DEMO_ADMIN_ACCESS, 'admin', 'edit')).toBe(true)
     expect(can(DEMO_ADMIN_ACCESS, 'cases', 'edit')).toBe(true)
+  })
+
+  it('keeps Fidelity staff access distinct from administrator controls', () => {
+    expect(can(DEMO_STAFF_ACCESS, 'cases', 'view', 'edit')).toBe(true)
+    expect(can(DEMO_STAFF_ACCESS, 'admin', 'view', 'edit')).toBe(false)
+    expect(can(DEMO_STAFF_ACCESS, 'finance', 'view')).toBe(false)
   })
 })

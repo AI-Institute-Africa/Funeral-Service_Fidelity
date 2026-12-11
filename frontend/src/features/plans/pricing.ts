@@ -1,6 +1,6 @@
 import type { Plan } from './data'
 
-export const SERVICE_TYPES = ['Traditional burial', 'Repatriation support', 'Cemetery planning', 'Memorial only'] as const
+export const SERVICE_TYPES = ['Burial', 'Repatriation support', 'Cemetery planning', 'Memorial only'] as const
 export type ServiceType = (typeof SERVICE_TYPES)[number]
 
 export const TOWNS = ['Harare', 'Bulawayo', 'Mutare', 'Gweru', 'Chitungwiza'] as const
@@ -15,7 +15,7 @@ const TOWN_SURCHARGE: Record<Town, number> = {
 }
 
 const SERVICE_SURCHARGE: Record<ServiceType, number> = {
-  'Traditional burial': 0,
+  Burial: 0,
   'Repatriation support': 2600,
   'Cemetery planning': 1900,
   'Memorial only': 0,

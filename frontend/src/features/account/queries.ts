@@ -17,7 +17,7 @@ const requestsQuery = queryOptions({
   refetchInterval: 5000,
 })
 
-export const usePolicy = () => useQuery(policyQuery)
+export const usePolicy = (enabled = true) => useQuery({ ...policyQuery, enabled })
 
 export const useRequests = () => useQuery(requestsQuery)
 

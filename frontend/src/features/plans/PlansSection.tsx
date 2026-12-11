@@ -11,22 +11,28 @@ import './plans.css'
 export function PlansSection() {
   const { data: plans, isPending, error, refetch } = usePlans()
 
-  return (
-    <Section id="plans" containerClassName="split">
-      {plans ? (
-        <PlansContent plans={plans} />
-      ) : (
+  if (!plans) {
+    return (
+      <Section id="plans">
         <QueryState isPending={isPending} error={error} onRetry={() => void refetch()} noun="funeral plans" skeleton />
-      )}
-    </Section>
-  )
+      </Section>
+    )
+  }
+
+  return <PlansContent plans={plans} />
 }
 
 function PlansContent({ plans }: { plans: Plan[] }) {
   const [selectedPlanId, setSelectedPlanId] = useState(DEFAULT_PLAN_ID)
   const activePlan = plans.find((plan) => plan.id === selectedPlanId) ?? plans[0]
 
-  if (!activePlan) return <p className="muted">No funeral plans are available right now. Please check back soon.</p>
+  if (!activePlan) {
+    return (
+      <Section id="plans">
+        <p className="muted">No funeral plans are available right now. Please check back soon.</p>
+      </Section>
+    )
+  }
 
   function goToQuote(planId: string) {
     setSelectedPlanId(planId)
@@ -35,7 +41,7 @@ function PlansContent({ plans }: { plans: Plan[] }) {
 
   return (
     <>
-      <div>
+      <Section id="plans">
         <SectionHead eyebrow="Funeral Plans" title="Sample funeral plans and quotation guidance." align="left" />
 
         <div className="grid grid--3 plan-grid">
@@ -81,9 +87,16 @@ function PlansContent({ plans }: { plans: Plan[] }) {
             )
           })}
         </div>
-      </div>
-
-      <QuoteForm plan={activePlan} />
+      </Section>
+      <Section id="quote-form" soft>
+        <div className="quote-section">
+          <div className="quote-section__intro">
+            <SectionHead eyebrow="Get a quote" title="Estimate your funeral arrangement." align="left" />
+            <p className="muted">Choose a service type and location to see an estimate for your selected plan.</p>
+          </div>
+          <QuoteForm plan={activePlan} />
+        </div>
+      </Section>
     </>
   )
 }

@@ -3,11 +3,12 @@ import { lazy } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AccountLayout } from '@/components/layout/AccountLayout'
 import { AuthLayout } from '@/components/layout/AuthLayout'
+import { ChemaWalletLayout } from '@/components/layout/ChemaWalletLayout'
 import { HomeLayout } from '@/components/layout/HomeLayout'
 import { PortalLayout } from '@/components/layout/PortalLayout'
 import { paths } from '@/config/routes'
 import { myTasksPermission } from '@/config/site'
-import { AuthProvider, RequireAuth } from '@/features/auth'
+import { AuthProvider, RequireAuth, useAuth } from '@/features/auth'
 import { CartDrawer } from '@/features/marketplace'
 import { HomePage } from '@/features/home/HomePage'
 import { queryClient } from '@/lib/query-client'
@@ -15,7 +16,8 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { NotFoundPage } from './NotFoundPage'
 import { RouteEffects } from './RouteEffects'
 
-const PortalHomePage = lazy(() => import('@/features/admin/PortalHome'))
+const PortalOverviewPage = lazy(() => import('@/features/admin/OverviewPage'))
+const StaffHomePage = lazy(() => import('@/features/admin/StaffHomePage'))
 const PortalRequestsPage = lazy(() => import('@/features/admin/RequestsPage'))
 const PortalOrdersPage = lazy(() => import('@/features/admin/OrdersPage'))
 const PortalCustomersPage = lazy(() => import('@/features/admin/CustomersPage'))
@@ -102,7 +104,7 @@ export function App() {
                 <Route path={paths.signup} element={<SignupPage />} />
               </Route>
 
-              <Route element={<RequireAuth />}>
+              <Route element={<RequireAuth roles={['customer']} />}>
                 <Route element={<HomeLayout />}>
                   <Route path={paths.checkout} element={<CheckoutPage />} />
                 </Route>
@@ -120,8 +122,6 @@ export function App() {
                   <Route path={`${paths.accountFuneralStreaming}/:id`} element={<FuneralStreamingDetailPage />} />
                   <Route path={paths.accountExhumationCoverage} element={<ExhumationCoveragePage />} />
                   <Route path={`${paths.accountExhumationCoverage}/:id`} element={<ExhumationCoverageDetailPage />} />
-                  <Route path={paths.accountChemaWallet} element={<ChemaDashboardPage />} />
-                  <Route path={`${paths.accountChemaWallet}/:id`} element={<ChemaCasePage />} />
                   <Route path={paths.accountEstate} element={<EstatePage />} />
                   <Route path={paths.accountAftercare} element={<AftercarePage />} />
                   <Route path={paths.accountAlerts} element={<AlertsPage />} />
@@ -133,12 +133,21 @@ export function App() {
                 </Route>
               </Route>
 
-              <Route element={<RequireAuth roles={['provider', 'admin']} />}>
+              <Route element={<RequireAuth roles={['customer', 'staff', 'admin']} />}>
+                <Route element={<ChemaWalletLayout />}>
+                  <Route path={paths.accountChemaWallet} element={<ChemaDashboardPage />} />
+                  <Route path={`${paths.accountChemaWallet}/:id`} element={<ChemaCasePage />} />
+                </Route>
+              </Route>
+
+              <Route element={<RequireAuth roles={['provider', 'staff', 'admin']} />}>
                 <Route element={<PortalLayout />}>
                   <Route path={paths.provider} element={<PortalHomePage />} />
-                  <Route path={paths.portalRequests} element={<PortalRequestsPage />} />
-                  <Route path={paths.portalOrders} element={<PortalOrdersPage />} />
-                  <Route element={<RequireAuth roles={['admin']} />}>
+                  <Route element={<RequireAuth roles={['provider', 'admin']} />}>
+                    <Route path={paths.portalRequests} element={<PortalRequestsPage />} />
+                    <Route path={paths.portalOrders} element={<PortalOrdersPage />} />
+                  </Route>
+                  <Route element={<RequireAuth roles={['staff', 'admin']} />}>
                     <Route element={<RequireAuth permission={{ module: 'contacts', actions: ['view', 'limited'] }} />}>
                       <Route path={paths.portalCustomers} element={<PortalCustomersPage />} />
                     </Route>
@@ -182,4 +191,9 @@ export function App() {
       </QueryClientProvider>
     </ErrorBoundary>
   )
+}
+
+function PortalHomePage() {
+  const { user } = useAuth()
+  return user?.role === 'staff' ? <StaffHomePage /> : <PortalOverviewPage />
 }

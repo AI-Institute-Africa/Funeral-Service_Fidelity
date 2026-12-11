@@ -128,7 +128,8 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
   const { user } = useAuth()
   const handleSignOut = useSignOutAndLeave()
   const id = useId()
-  const { key } = useLocation()
+  const location = useLocation()
+  const { key } = location
   const [openMenuAt, setOpenMenuAt] = useState<string>()
   const mobileMenuOpen = openMenuAt === key
   const hasGroups = nav.some((item) => 'items' in item)
@@ -188,6 +189,11 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
                   )
                 }
                 const isExternal = item.to.startsWith('http://') || item.to.startsWith('https://')
+                const isActiveSection = Boolean(
+                  item.activeSection &&
+                  location.pathname === paths.portalOperations &&
+                  new URLSearchParams(location.search).get('section') === item.activeSection,
+                )
                 return (
                   <li key={item.to}>
                     {isExternal ? (
@@ -195,6 +201,16 @@ export function AppShell({ brandTo, subtitle, navLabel, nav, aside, showCart = f
                         <Icon name={item.icon} size={20} />
                         {item.label}
                       </a>
+                    ) : item.activeSection ? (
+                      <Link
+                        to={item.to}
+                        className="account-nav__link"
+                        aria-current={isActiveSection ? 'page' : undefined}
+                        onClick={closeMobileMenu}
+                      >
+                        <Icon name={item.icon} size={20} />
+                        {item.label}
+                      </Link>
                     ) : (
                       <NavLink to={item.to} end={item.end} className="account-nav__link" onClick={closeMobileMenu}>
                         <Icon name={item.icon} size={20} />

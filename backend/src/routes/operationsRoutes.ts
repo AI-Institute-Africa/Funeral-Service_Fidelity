@@ -14,8 +14,6 @@ import {
   type StoredRequest,
 } from '../lib/fallbackPortalStore'
 import { requireAdminSession } from '../middleware/session'
-import { isOrderStatus, nextOrderStatuses, withOrderActions } from '../lib/orderStatus'
-import { stopOrderSimulation } from './marketplaceRoutes'
 import { branchScope, branchWhere, hasPermission, inScope, requirePermission } from '../access/guards'
 import { maskPersonalData } from '../access/maskMiddleware'
 import { auditFromRequest } from '../audit/audit'
@@ -26,9 +24,6 @@ import { createSmsProvider } from '../alerts/providers/sms'
 import { isFuneralSurveyReady, syncFuneralSurveySchedule } from '../cases/funeralSurvey'
 
 const STAGE_TEMPLATES = [
-  'Client consultation / claim review',
-  'Showroom quotation',
-  'Claim and service forms completed',
   'Case intake and eligibility / payment path',
   'Body removal / collection coordination',
   'Transport to mortuary / overnight facility',
@@ -73,7 +68,8 @@ function createCaseStages(caseType: 'cash-walk-in' | 'policy-covered' = 'cash-wa
   plannedAt?: string
   completedAt?: string
 }> {
-  const stages = STAGE_TEMPLATES.map((label, index) => ({
+  const firstAction = caseType === 'cash-walk-in' ? 'Showroom quotation' : 'Claim and service forms completed'
+  return [firstAction, ...STAGE_TEMPLATES].map((label, index) => ({
     id: `stage-${index + 1}`,
     label,
     status: 'not-started',
@@ -81,22 +77,43 @@ function createCaseStages(caseType: 'cash-walk-in' | 'policy-covered' = 'cash-wa
     notes: '',
     blocker: '',
   }))
-  return stages.flatMap((stage) => {
-    if (caseType === 'policy-covered' && stage.label === 'Showroom quotation') return []
-    if (caseType === 'cash-walk-in' && stage.label === 'Claim and service forms completed') {
-      return [{ ...stage, label: 'Service forms completed' }]
-    }
-    if (caseType === 'cash-walk-in' && stage.label === 'Case intake and eligibility / payment path') {
-      return [{ ...stage, label: 'Case intake and payment path' }]
-    }
-    return [stage]
-  })
 }
 
 const plusDays = (days: number) => {
   const date = new Date()
   date.setDate(date.getDate() + days)
   return date.toISOString().slice(0, 10)
+}
+
+function nextQuotationReference(quotes: unknown[]): string {
+  const highest = quotes.reduce<number>((current, value) => {
+    if (!value || typeof value !== 'object' || !('reference' in value) || typeof value.reference !== 'string') return current
+    const match = /^QUOTE-(\d+)$/.exec(value.reference)
+    return match ? Math.max(current, Number(match[1])) : current
+  }, 0)
+  return `QUOTE-${String(highest + 1).padStart(4, '0')}`
+}
+
+function nextInvoiceReference(quotes: unknown[]): string {
+  const highest = quotes.reduce<number>((current, value) => {
+    if (!value || typeof value !== 'object' || !('invoiceReference' in value) || typeof value.invoiceReference !== 'string') return current
+    const match = /^INV-(\d+)$/.exec(value.invoiceReference)
+    return match ? Math.max(current, Number(match[1])) : current
+  }, 0)
+  return `INV-${String(highest + 1).padStart(4, '0')}`
+}
+
+const QUOTE_STATUS_TRANSITIONS: Record<string, string[]> = {
+  draft: ['issued', 'revised'],
+  issued: ['accepted', 'rejected', 'revised'],
+  accepted: ['payment-pending', 'partially-paid', 'paid', 'adjustment-pending', 'revised'],
+  rejected: [],
+  revised: [],
+  'payment-pending': ['partially-paid', 'paid', 'adjustment-pending', 'revised'],
+  'partially-paid': ['paid', 'adjustment-pending', 'revised'],
+  paid: ['reconciled', 'adjustment-pending'],
+  'adjustment-pending': ['partially-paid', 'paid', 'reconciled', 'revised'],
+  reconciled: [],
 }
 
 async function seedInitialOperationsData(): Promise<void> {
@@ -236,14 +253,27 @@ async function seedInitialOperationsData(): Promise<void> {
   })
 
   const catalogueDefaults = [
-    { id: 'cat-1', name: 'Body removal & collection', category: 'Collection', description: 'Collection from hospital or residence', active: true },
-    { id: 'cat-2', name: 'Mortuary / overnight storage', category: 'Mortuary', description: 'Cold storage facility per day', active: true },
-    { id: 'cat-3', name: 'Coffin / casket selection', category: 'Equipment', description: 'Wood veneer or solid wood casket', active: true },
-    { id: 'cat-4', name: 'Hearse / procession transport', category: 'Transport', description: 'Standard or executive hearse vehicle', active: true },
-    { id: 'cat-5', name: 'Tent (100 seater) & chairs', category: 'Equipment', description: 'Complete outdoor setup for memorial', active: true },
-    { id: 'cat-6', name: 'Mobile restrooms', category: 'Equipment', description: 'Sanitation unit for gravesite or home', active: true },
-    { id: 'cat-7', name: 'Burial programmes & printing', category: 'Stationery', description: 'Printed service order brochures', active: true },
-    { id: 'cat-8', name: 'Floral tributes & wreaths', category: 'Flowers', description: 'Fresh floral arrangements for casket and grave', active: true },
+    { id: 'cat-1', name: 'Body removal & collection', category: 'Collection', description: 'Collection from hospital or residence', unit: 'service', active: true },
+    { id: 'cat-2', name: 'Mortuary / overnight storage', category: 'Mortuary', description: 'Cold storage facility per night', unit: 'night', active: true },
+    { id: 'cat-3', name: 'Coffin / casket selection', category: 'Equipment', description: 'Wood veneer or solid wood casket', unit: 'each', active: true },
+    { id: 'cat-4', name: 'Hearse / procession transport', category: 'Transport', description: 'Standard or executive hearse vehicle', unit: 'trip', active: true },
+    { id: 'cat-5', name: 'Tent (100 seater) & chairs', category: 'Equipment', description: 'Complete outdoor setup for memorial', unit: 'set', active: true },
+    { id: 'cat-6', name: 'Mobile restrooms', category: 'Equipment', description: 'Sanitation unit for gravesite or home', unit: 'event', active: true },
+    { id: 'cat-7', name: 'Burial programmes & printing', category: 'Stationery', description: 'Printed service order brochures', unit: 'set', active: true },
+    { id: 'cat-8', name: 'Floral tributes & wreaths', category: 'Flowers', description: 'Fresh floral arrangements for casket and grave', unit: 'arrangement', active: true },
+    { id: 'cat-9', name: 'Undertakers fees', category: 'Service', description: 'Undertaker service fee', unit: 'service', active: true },
+    { id: 'cat-10', name: 'Embalming', category: 'Mortuary', description: 'Embalming service', unit: 'service', active: true },
+    { id: 'cat-11', name: 'Mortuary / day', category: 'Mortuary', description: 'Cold-room storage charged per day', unit: 'day', active: true },
+    { id: 'cat-12', name: 'Wash and dress (normal)', category: 'Mortuary', description: 'Preparation service', unit: 'service', active: true },
+    { id: 'cat-13', name: 'Consultation', category: 'Service', description: 'Funeral consultation', unit: 'consultation', active: true },
+    { id: 'cat-14', name: 'Infectious / decomposed body handling', category: 'Mortuary', description: 'Special handling service', unit: 'service', active: true },
+    { id: 'cat-15', name: 'Bus hire', category: 'Transport', description: 'Passenger transport hire', unit: 'trip', active: true },
+    { id: 'cat-16', name: 'Mourners tent hire', category: 'Equipment', description: 'Tent hire for mourners', unit: 'event', active: true },
+    { id: 'cat-17', name: 'Chairs hire', category: 'Equipment', description: 'Chair hire', unit: 'chair', active: true },
+    { id: 'cat-18', name: 'Lace', category: 'Equipment', description: 'Casket lace', unit: 'set', active: true },
+    { id: 'cat-19', name: 'Chapel hire', category: 'Venue', description: 'Chapel hire', unit: 'service', active: true },
+    { id: 'cat-20', name: 'Repatriation documentation', category: 'Documentation', description: 'Repatriation document processing', unit: 'case', active: true },
+    { id: 'cat-21', name: 'Grave tent and lowering machine', category: 'Equipment', description: 'Graveside equipment', unit: 'service', active: true },
   ]
   for (const item of catalogueDefaults) {
     await prisma.operationCatalogueItem.create({ data: item })
@@ -354,6 +384,7 @@ async function syncCustomerCases(): Promise<void> {
               { id: `doc-p-${raw.id}`, type: 'Police clearance', status: 'missing', receivedBy: '', verifiedBy: '', notes: '' },
             ],
             movements: [],
+            operationalForms: [],
             quotes: [],
             payments: [],
             contributions: [],
@@ -402,6 +433,7 @@ const createSeedOperationsStore = (): any => ({
       ],
       documents: [{ id: 'doc-demo-1', type: 'Police clearance', status: 'missing', receivedBy: '', verifiedBy: '', notes: '' }],
       movements: [],
+      operationalForms: [],
       quotes: [],
       payments: [],
       contributions: [],
@@ -556,6 +588,7 @@ export function createOperationsRouter(): Router {
         })),
         catalogue: catalogue.map((item) => ({
           ...item,
+          price: item.price === null ? undefined : Number(item.price),
           createdAt: item.createdAt.toISOString(),
         })),
         exhumations: exhumations.map((e) => ({
@@ -651,6 +684,7 @@ export function createOperationsRouter(): Router {
             checklist: body.checklist || [],
             documents: body.documents || [],
             movements: body.movements || [],
+            operationalForms: body.operationalForms || [],
             quotes: body.quotes || [],
             payments: body.payments || [],
             contributions: body.contributions || [],
@@ -726,6 +760,310 @@ export function createOperationsRouter(): Router {
     }
   })
 
+  // Create a server-priced, itemized quote from approved catalogue entries.
+  router.post('/operations/cases/:id/quotes', requirePermission('cases', 'edit'), async (req, res) => {
+    const caseId = typeof req.params.id === 'string' ? req.params.id : ''
+    if (!caseId) {
+      res.status(422).json({ code: 'invalid_case', message: 'A valid case identifier is required.' })
+      return
+    }
+    const body = req.body ?? {}
+    const requestId = body.requestId
+    const requestedLines = body.lines
+    const notes = typeof body.notes === 'string' ? body.notes.trim() : ''
+    if (
+      typeof requestId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId) ||
+      !Array.isArray(requestedLines) ||
+      requestedLines.length < 1 ||
+      requestedLines.length > 40 ||
+      requestedLines.some((line: unknown) =>
+        !line ||
+        typeof line !== 'object' ||
+        !('catalogueItemId' in line) ||
+        typeof line.catalogueItemId !== 'string' ||
+        !line.catalogueItemId.trim() ||
+        !('quantity' in line) ||
+        typeof line.quantity !== 'number' ||
+        !Number.isInteger(line.quantity) ||
+        line.quantity < 1 ||
+        line.quantity > 1000
+      ) ||
+      notes.length > 1000
+    ) {
+      res.status(422).json({ code: 'invalid_quote', message: 'Select one or more catalogue items and valid whole-number quantities.' })
+      return
+    }
+
+    const itemIds = requestedLines.map((line: { catalogueItemId: string }) => line.catalogueItemId)
+    if (new Set(itemIds).size !== itemIds.length) {
+      res.status(422).json({ code: 'duplicate_quote_items', message: 'Each catalogue item can appear only once in a quotation.' })
+      return
+    }
+
+    try {
+      const existing = await prisma.operationCase.findUnique({ where: { id: caseId } })
+      if (!existing) {
+        res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
+        return
+      }
+      const scope = branchScope(req, 'cases', 'edit')
+      if (!inScope(scope, existing.branchId)) {
+        res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
+        return
+      }
+      const existingQuotes = Array.isArray(existing.quotes) ? existing.quotes : []
+      const retriedQuote = existingQuotes.find((quote) =>
+        Boolean(quote && typeof quote === 'object' && 'requestId' in quote && quote.requestId === requestId),
+      )
+      if (retriedQuote) {
+        res.json({ quote: retriedQuote, updatedAt: existing.updatedAt.toISOString() })
+        return
+      }
+
+      const catalogueItems = await prisma.operationCatalogueItem.findMany({
+        where: { id: { in: itemIds }, active: true },
+      })
+      const byId = new Map(catalogueItems.map((item) => [item.id, item]))
+      const missingOrUnpriced = requestedLines.some((line: { catalogueItemId: string }) => {
+        const item = byId.get(line.catalogueItemId)
+        return !item || item.price === null
+      })
+      if (missingOrUnpriced) {
+        res.status(422).json({ code: 'unavailable_quote_item', message: 'Every item must be active and have a Fidelity-approved price before it can be quoted.' })
+        return
+      }
+
+      const currencies = new Set(catalogueItems.map((item) => item.currency.toUpperCase()))
+      if (currencies.size !== 1) {
+        res.status(422).json({ code: 'mixed_quote_currency', message: 'A quotation must use items priced in a single currency.' })
+        return
+      }
+      const currency = [...currencies][0]
+      const lines = requestedLines.map((line: { catalogueItemId: string; quantity: number }) => {
+        const item = byId.get(line.catalogueItemId)!
+        const unitPrice = Number(item.price)
+        const amount = Math.round((unitPrice * line.quantity + Number.EPSILON) * 100) / 100
+        return {
+          id: randomUUID(),
+          catalogueItemId: item.id,
+          description: item.name,
+          quantity: line.quantity,
+          unit: item.unit,
+          unitPrice,
+          amount,
+        }
+      })
+      const quote = {
+        id: randomUUID(),
+        requestId,
+        reference: nextQuotationReference(existingQuotes),
+        status: 'draft',
+        documentType: 'quotation',
+        lines,
+        currency,
+        createdAt: new Date().toISOString(),
+        notes,
+      }
+      const actor = req.sessionUser?.phoneNumber || 'Admin'
+      const saved = await prisma.$transaction(async (tx) => {
+        const write = await tx.operationCase.updateMany({
+          where: { id: existing.id, updatedAt: existing.updatedAt },
+          data: { quotes: [...existingQuotes, quote] },
+        })
+        if (write.count !== 1) return null
+        await tx.operationAuditEntry.create({
+          data: {
+            id: `audit-${randomUUID()}`,
+            actor,
+            action: 'Created quotation',
+            entity: existing.reference,
+            summary: `${quote.reference} created for ${currency} ${lines.reduce((total, line) => total + line.amount, 0).toFixed(2)}.`,
+            demo: existing.demo,
+          },
+        })
+        return tx.operationCase.findUnique({ where: { id: existing.id } })
+      })
+      if (!saved) {
+        const latest = await prisma.operationCase.findUnique({ where: { id: existing.id } })
+        const concurrentQuote = Array.isArray(latest?.quotes)
+          ? latest.quotes.find((entry) => Boolean(entry && typeof entry === 'object' && 'requestId' in entry && entry.requestId === requestId))
+          : undefined
+        if (concurrentQuote) {
+          res.json({ quote: concurrentQuote, updatedAt: latest!.updatedAt.toISOString() })
+          return
+        }
+        res.status(409).json({ code: 'case_edit_conflict', message: 'This case changed while the quotation was being created. Reload the case and try again.' })
+        return
+      }
+      const savedQuote = Array.isArray(saved.quotes)
+        ? saved.quotes.find((entry) => Boolean(entry && typeof entry === 'object' && 'requestId' in entry && entry.requestId === requestId))
+        : undefined
+      if (!savedQuote) {
+        res.status(503).json({ code: 'quote_save_unconfirmed', message: 'The server could not confirm the quotation save.' })
+        return
+      }
+      res.status(201).json({ quote: savedQuote, updatedAt: saved.updatedAt.toISOString() })
+    } catch (error) {
+      console.error('[operations] quote creation failed', error)
+      res.status(503).json({ code: 'quote_save_unavailable', message: 'The quotation could not be saved. Check the connection and retry.' })
+    }
+  })
+
+  router.patch('/operations/cases/:id/quotes/:quoteId', requirePermission('cases', 'edit'), async (req, res) => {
+    const caseId = typeof req.params.id === 'string' ? req.params.id : ''
+    const quoteId = typeof req.params.quoteId === 'string' ? req.params.quoteId : ''
+    const status = req.body?.status
+    if (!caseId || !quoteId || typeof status !== 'string' || !Object.hasOwn(QUOTE_STATUS_TRANSITIONS, status)) {
+      res.status(422).json({ code: 'invalid_quote_status', message: 'Select a valid quotation status.' })
+      return
+    }
+
+    try {
+      const existing = await prisma.operationCase.findUnique({ where: { id: caseId } })
+      if (!existing || !inScope(branchScope(req, 'cases', 'edit'), existing.branchId)) {
+        res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+        return
+      }
+      const quotes = Array.isArray(existing.quotes) ? existing.quotes : []
+      const quoteIndex = quotes.findIndex((entry) => Boolean(entry && typeof entry === 'object' && 'id' in entry && entry.id === quoteId))
+      if (quoteIndex < 0) {
+        res.status(404).json({ code: 'quote_not_found', message: 'Quotation not found.' })
+        return
+      }
+      const currentQuote = quotes[quoteIndex]
+      if (!currentQuote || typeof currentQuote !== 'object' || !('status' in currentQuote) || typeof currentQuote.status !== 'string') {
+        res.status(409).json({ code: 'invalid_saved_quote', message: 'The saved quotation is not in a valid state.' })
+        return
+      }
+      if (currentQuote.status !== status && !QUOTE_STATUS_TRANSITIONS[currentQuote.status]?.includes(status)) {
+        res.status(422).json({ code: 'invalid_quote_transition', message: 'That quotation status change is not allowed.' })
+        return
+      }
+      if (currentQuote.status === status) {
+        res.json({ quote: currentQuote, updatedAt: existing.updatedAt.toISOString() })
+        return
+      }
+      const updatedQuote = {
+        ...currentQuote,
+        status,
+        ...(status === 'issued' ? { issuedAt: new Date().toISOString() } : {}),
+        ...(status === 'accepted' ? { acceptedAt: new Date().toISOString() } : {}),
+      }
+      const updatedQuotes = [...quotes]
+      updatedQuotes[quoteIndex] = updatedQuote
+      const actor = req.sessionUser?.phoneNumber || 'Admin'
+      const saved = await prisma.$transaction(async (tx) => {
+        const write = await tx.operationCase.updateMany({
+          where: { id: existing.id, updatedAt: existing.updatedAt },
+          data: { quotes: updatedQuotes },
+        })
+        if (write.count !== 1) return null
+        await tx.operationAuditEntry.create({
+          data: {
+            id: `audit-${randomUUID()}`,
+            actor,
+            action: 'Updated quotation status',
+            entity: existing.reference,
+            summary: `${'reference' in currentQuote && typeof currentQuote.reference === 'string' ? currentQuote.reference : quoteId} changed from ${currentQuote.status} to ${status}.`,
+            demo: existing.demo,
+          },
+        })
+        return tx.operationCase.findUnique({ where: { id: existing.id } })
+      })
+      if (!saved) {
+        res.status(409).json({ code: 'case_edit_conflict', message: 'This case changed while the quotation was being updated. Reload and try again.' })
+        return
+      }
+      const savedQuote = Array.isArray(saved.quotes)
+        ? saved.quotes.find((entry) => Boolean(entry && typeof entry === 'object' && 'id' in entry && entry.id === quoteId))
+        : undefined
+      if (!savedQuote) {
+        res.status(503).json({ code: 'quote_update_unconfirmed', message: 'The server could not confirm the quotation update.' })
+        return
+      }
+      res.json({ quote: savedQuote, updatedAt: saved.updatedAt.toISOString() })
+    } catch (error) {
+      console.error('[operations] quote status update failed', error)
+      res.status(503).json({ code: 'quote_update_unavailable', message: 'The quotation status could not be updated.' })
+    }
+  })
+
+  router.post('/operations/cases/:id/quotes/:quoteId/invoice', requirePermission('cases', 'edit'), async (req, res) => {
+    const caseId = typeof req.params.id === 'string' ? req.params.id : ''
+    const quoteId = typeof req.params.quoteId === 'string' ? req.params.quoteId : ''
+    if (!caseId || !quoteId) {
+      res.status(422).json({ code: 'invalid_invoice_request', message: 'A valid case and quotation are required.' })
+      return
+    }
+
+    try {
+      const existing = await prisma.operationCase.findUnique({ where: { id: caseId } })
+      if (!existing || !inScope(branchScope(req, 'cases', 'edit'), existing.branchId)) {
+        res.status(404).json({ code: 'not_found', message: 'Funeral case not found.' })
+        return
+      }
+      const quotes = Array.isArray(existing.quotes) ? existing.quotes : []
+      const quoteIndex = quotes.findIndex((entry) => Boolean(entry && typeof entry === 'object' && 'id' in entry && entry.id === quoteId))
+      if (quoteIndex < 0) {
+        res.status(404).json({ code: 'quote_not_found', message: 'Quotation not found.' })
+        return
+      }
+      const currentQuote = quotes[quoteIndex]
+      if (!currentQuote || typeof currentQuote !== 'object' || !('status' in currentQuote) || currentQuote.status !== 'accepted') {
+        res.status(409).json({ code: 'quote_not_accepted', message: 'Only an accepted quotation can be invoiced.' })
+        return
+      }
+      if ('invoiceReference' in currentQuote && typeof currentQuote.invoiceReference === 'string') {
+        res.json({ quote: currentQuote, updatedAt: existing.updatedAt.toISOString() })
+        return
+      }
+      const invoiceReference = nextInvoiceReference(quotes)
+      const updatedQuote = {
+        ...currentQuote,
+        documentType: 'invoice',
+        invoiceReference,
+        invoicedAt: new Date().toISOString(),
+      }
+      const updatedQuotes = [...quotes]
+      updatedQuotes[quoteIndex] = updatedQuote
+      const actor = req.sessionUser?.phoneNumber || 'Admin'
+      const saved = await prisma.$transaction(async (tx) => {
+        const write = await tx.operationCase.updateMany({
+          where: { id: existing.id, updatedAt: existing.updatedAt },
+          data: { quotes: updatedQuotes },
+        })
+        if (write.count !== 1) return null
+        await tx.operationAuditEntry.create({
+          data: {
+            id: `audit-${randomUUID()}`,
+            actor,
+            action: 'Issued invoice',
+            entity: existing.reference,
+            summary: `${invoiceReference} created from an accepted quotation.`,
+            demo: existing.demo,
+          },
+        })
+        return tx.operationCase.findUnique({ where: { id: existing.id } })
+      })
+      if (!saved) {
+        res.status(409).json({ code: 'case_edit_conflict', message: 'This case changed while the invoice was being created. Reload and try again.' })
+        return
+      }
+      const savedQuote = Array.isArray(saved.quotes)
+        ? saved.quotes.find((entry) => Boolean(entry && typeof entry === 'object' && 'id' in entry && entry.id === quoteId))
+        : undefined
+      if (!savedQuote) {
+        res.status(503).json({ code: 'invoice_save_unconfirmed', message: 'The server could not confirm the invoice.' })
+        return
+      }
+      res.status(201).json({ quote: savedQuote, updatedAt: saved.updatedAt.toISOString() })
+    } catch (error) {
+      console.error('[operations] invoice creation failed', error)
+      res.status(503).json({ code: 'invoice_save_unavailable', message: 'The invoice could not be created.' })
+    }
+  })
+
   // PUT & PATCH /api/admin/operations/cases/:id
   const handleUpdateCase = async (req: any, res: any, next: any) => {
     try {
@@ -737,6 +1075,10 @@ export function createOperationsRouter(): Router {
       const existing = await prisma.operationCase.findUnique({ where: { id } })
       if (!existing) {
         res.status(404).json({ code: 'not_found', message: 'Operation case not found.' })
+        return
+      }
+      if (body.quotes !== undefined && JSON.stringify(body.quotes) !== JSON.stringify(existing.quotes)) {
+        res.status(422).json({ code: 'quote_workflow_required', message: 'Use the quotation workflow to change quote status or create an invoice. Quote items and prices are immutable.' })
         return
       }
       const updateScope = branchScope(req, 'cases', 'edit')
@@ -792,6 +1134,7 @@ export function createOperationsRouter(): Router {
             checklist: body.checklist ?? existing.checklist,
             documents: body.documents ?? existing.documents,
             movements: body.movements ?? existing.movements,
+            operationalForms: body.operationalForms ?? existing.operationalForms,
             quotes: body.quotes ?? existing.quotes,
             payments: body.payments ?? existing.payments,
             contributions: body.contributions ?? existing.contributions,
@@ -971,6 +1314,7 @@ export function createOperationsRouter(): Router {
         checklist: body.checklist || [],
         documents: body.documents || [],
         movements: body.movements || [],
+        operationalForms: body.operationalForms || [],
         quotes: body.quotes || [],
         payments: body.payments || [],
         contributions: body.contributions || [],
@@ -1085,8 +1429,24 @@ export function createOperationsRouter(): Router {
 
   // POST /api/admin/operations/catalogue
   router.post('/operations/catalogue', requirePermission('stock', 'edit'), async (req, res, next) => {
+    const body = req.body ?? {}
+    const priceProvided = Object.hasOwn(body, 'price')
+    const price = body.price === null || body.price === '' ? null : Number(body.price)
+    const currency = typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : undefined
+    const unit = typeof body.unit === 'string' ? body.unit.trim() : undefined
+    if (
+      typeof body.name !== 'string' ||
+      !body.name.trim() ||
+      typeof body.category !== 'string' ||
+      !body.category.trim() ||
+      (unit !== undefined && (!unit || unit.length > 40)) ||
+      (priceProvided && price !== null && (!Number.isFinite(price) || price < 0)) ||
+      (currency !== undefined && !/^[A-Z]{3}$/.test(currency))
+    ) {
+      res.status(422).json({ code: 'invalid_catalogue_item', message: 'Enter an item name and category, a valid unit, and an optional non-negative price with a three-letter currency.' })
+      return
+    }
     try {
-      const body = req.body
       const id = body.id || `cat-${randomUUID()}`
       const item = await prisma.operationCatalogueItem.upsert({
         where: { id },
@@ -1095,18 +1455,23 @@ export function createOperationsRouter(): Router {
           name: body.name,
           category: body.category,
           description: body.description || '',
+          unit: unit ?? 'unit',
+          price: priceProvided ? price : null,
+          currency: currency ?? 'USD',
           active: body.active ?? true,
         },
         update: {
           name: body.name,
           category: body.category,
           description: body.description,
+          unit,
+          price: priceProvided ? price : undefined,
+          currency,
           active: body.active,
         },
       })
-      res.json(item)
+      res.json({ ...item, price: item.price === null ? undefined : Number(item.price) })
     } catch {
-      const body = req.body
       const id = body.id || `cat-${randomUUID()}`
       const list = inMemoryOperationsStore.catalogue || []
       const idx = list.findIndex((c: any) => c.id === id)
@@ -1115,6 +1480,9 @@ export function createOperationsRouter(): Router {
         name: body.name,
         category: body.category,
         description: body.description || '',
+        unit: unit ?? (idx >= 0 ? list[idx].unit : 'unit'),
+        price: priceProvided ? price : idx >= 0 ? list[idx].price : undefined,
+        currency: currency ?? (idx >= 0 ? list[idx].currency : 'USD'),
         active: body.active ?? true,
         createdAt: idx >= 0 ? list[idx].createdAt : new Date().toISOString(),
       }
@@ -1525,7 +1893,7 @@ export function createOperationsRouter(): Router {
   router.get('/orders', requirePermission('finance', 'view'), async (req, res) => {
     const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined
     const all = listStoredOrders()
-    res.json((statusFilter ? all.filter((o) => o.status === statusFilter) : all).map(withOrderActions))
+    res.json(statusFilter ? all.filter((o) => o.status === statusFilter) : all)
   })
 
   // POST /api/admin/orders (walk-in order)
@@ -1597,17 +1965,13 @@ export function createOperationsRouter(): Router {
       })
     }
 
-    res.status(201).json(withOrderActions(order))
+    res.status(201).json(order)
   })
 
   // PATCH /api/admin/orders/:id
   router.patch('/orders/:id', requirePermission('finance', 'edit'), async (req, res) => {
     const { id } = req.params
-    const nextStatus: unknown = req.body?.status
-    if (!isOrderStatus(nextStatus)) {
-      res.status(422).json({ code: 'validation_failed', message: 'Choose an order status.' })
-      return
-    }
+    const nextStatus = String(req.body?.status || '')
     const all = listStoredOrders()
     const idx = all.findIndex((o) => o.id === id)
     if (idx === -1) {
@@ -1615,20 +1979,14 @@ export function createOperationsRouter(): Router {
       return
     }
     const current = all[idx]
-    if (!nextOrderStatuses(current.status).includes(nextStatus)) {
-      res.status(409).json({ code: 'invalid_transition', message: 'The order cannot move to that status from where it is now.' })
-      return
-    }
     const updated: StoredOrder = {
       ...current,
-      status: nextStatus,
+      status: nextStatus || current.status,
       events: [...current.events, { at: new Date().toISOString(), label: `Status updated to ${nextStatus}` }],
-      actions: nextOrderStatuses(nextStatus),
+      actions: nextStatus === 'confirmed' ? ['in_progress'] : nextStatus === 'in_progress' ? ['delivered'] : [],
     }
     all[idx] = updated
     saveStoredOrders(all)
-    // Once staff move an order it is theirs to manage, so the demo timer must not move it again.
-    stopOrderSimulation(updated.id)
     res.json(updated)
   })
 
@@ -1694,7 +2052,7 @@ export function createOperationsRouter(): Router {
       memorialCount: 0,
       totalSpend: orders.reduce((sum, o) => sum + (o.total || 0), 0),
       requests,
-      orders: orders.map(withOrderActions),
+      orders,
       memorials: [],
     })
   })

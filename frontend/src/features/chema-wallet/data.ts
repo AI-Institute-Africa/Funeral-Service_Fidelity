@@ -475,6 +475,16 @@ export function isPubliclyActive(item: ChemaCase) {
   return item.activated && item.status === 'verified'
 }
 
+export function canAccessWalletCase(item: ChemaCase, userId: string | undefined, isFidelityAdmin: boolean) {
+  if (isFidelityAdmin) return true
+  if (!userId) return false
+  return item.mandate.some((person) => person.userId === userId) || item.coordinator?.userId === userId
+}
+
+export function visibleWalletCases(cases: ChemaCase[], userId: string | undefined, isFidelityAdmin: boolean) {
+  return cases.filter((item) => canAccessWalletCase(item, userId, isFidelityAdmin))
+}
+
 export function contributionTotals(contributions: ChemaContribution[]) {
   const successfulDigital = contributions.filter((c) => c.kind === 'digital' && c.status === 'successful')
   const successfulCash = contributions.filter((c) => c.kind === 'cash' && c.status === 'successful')

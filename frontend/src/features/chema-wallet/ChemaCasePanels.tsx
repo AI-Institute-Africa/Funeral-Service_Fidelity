@@ -69,18 +69,6 @@ export function VerificationPanel({ item, actor, isAdmin, canManage, commit }: P
 
   function submitForReview() {
     commit(chemaStore.submitForVerification(item.id, actor), 'Case submitted for community verification. Public sharing remains disabled.')
-    try {
-      void fetch('/api/whatsapp/notify-chema', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'verification_submitted',
-          caseRef: item.caseRef,
-          deceasedName: item.deceasedName || '',
-          contributorName: actor.name,
-        }),
-      })
-    } catch (_) {}
   }
 
   function decide(decision: 'approved' | 'returned' | 'rejected') {
@@ -324,20 +312,6 @@ export function PayoutsPanel({ item, state, actor, canManage, canApprove, commit
     const result = chemaStore.requestPayout(item.id, { amount, purpose: form.purpose, destination: form.destination, note: form.note }, actor)
     commit(result, 'Payout request submitted. It now needs independent approval before anything is sent to a provider.')
     if (result.ok) {
-      try {
-        void fetch('/api/whatsapp/notify-chema', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'disbursement',
-            caseRef: item.caseRef,
-            deceasedName: item.deceasedName || '',
-            amount,
-            purpose: form.purpose,
-            destination: form.destination,
-          }),
-        })
-      } catch (_) {}
       setForm({ amount: '', purpose: '', destination: '', note: '' })
     }
   }

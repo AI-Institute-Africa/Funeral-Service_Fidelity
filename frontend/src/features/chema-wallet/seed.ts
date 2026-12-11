@@ -85,7 +85,7 @@ const cases: ChemaCase[] = [
       note: 'Death record, administrator identity and family authority letter checked before activation.',
       evidence: [
         { id: 'ev-g1', type: 'death_certificate', label: 'Death record / certificate', fileName: 'grace-nyathi-death-record.pdf', uploadedAt: daysAgo(24), uploadedBy: 'Nomsa Ndlovu', scan: 'clean', note: 'Certified copy reviewed by operations.' },
-        { id: 'ev-g2', type: 'national_id', label: 'Wallet administrator identity', fileName: 'nomsa-ndlovu-id.pdf', uploadedAt: daysAgo(24), uploadedBy: 'Nomsa Ndlovu', scan: 'clean' },
+        { id: 'ev-g2', type: 'national_id', label: 'Wallet administrator identity', fileName: 'rudo-nyathi-id.pdf', uploadedAt: daysAgo(24), uploadedBy: 'Rudo Nyathi', scan: 'clean' },
         { id: 'ev-g3', type: 'authority_letter', label: 'Authority to administer community funds', fileName: 'nyathi-family-authority.pdf', uploadedAt: daysAgo(23), uploadedBy: 'Nomsa Ndlovu', scan: 'clean', note: 'Signed by two family members.' },
       ],
       decisions: [
@@ -98,7 +98,7 @@ const cases: ChemaCase[] = [
     activatedAt: daysAgo(23),
     coordinator: { userId: 'u-sibanda', name: 'Brian Sibanda', phone: '+263 77 410 0001', assignedBy: 'Nomsa Ndlovu', assignedAt: daysAgo(20) },
     mandate: [
-      { userId: 'u-ndlovu-admin', name: 'Nomsa Ndlovu', role: 'administrator', phoneMasked: '+263 •• ••• 0333', addedAt: daysAgo(24) },
+      { userId: 'u-nyathi-wallet-holder', name: 'Rudo Nyathi', role: 'administrator', phoneMasked: '+263 •• ••• 0007', addedAt: daysAgo(24) },
       { userId: 'u-ndlovu', name: 'Thabo Ndlovu', role: 'approver', phoneMasked: '+263 •• ••• 0004', addedAt: daysAgo(24) },
       { userId: 'u-sibanda', name: 'Brian Sibanda', role: 'coordinator', phoneMasked: '+263 •• ••• 0001', addedAt: daysAgo(20) },
     ],
@@ -254,8 +254,8 @@ const payouts: ChemaPayoutRequest[] = [
     currency: 'USD',
     purpose: 'Funeral service, catering and transport balance',
     destinationMasked: 'EcoCash ···· 0241',
-    requestedBy: 'Nomsa Ndlovu',
-    requestedByUserId: 'u-ndlovu-admin',
+    requestedBy: 'Rudo Nyathi',
+    requestedByUserId: 'u-nyathi-wallet-holder',
     requestedAt: daysAgo(2),
     status: 'awaiting_approval',
     requiredApprovals: 2,

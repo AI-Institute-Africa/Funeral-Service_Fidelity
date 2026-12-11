@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   canActivatePolicy,
   caseBalance,
   caseClosureBlockers,
   contributionTotal,
-  createDefaultTokenCharges,
   createCaseStages,
+  createDefaultTokenCharges,
   EXHUMATION_REQUIREMENTS,
+  getCaseStageActionTab,
   getCaseStagesForType,
   makeReference,
   nextContributionStatuses,
@@ -17,8 +18,10 @@ import {
   type FuneralCase,
   type PolicyApplication,
 } from './data'
-import { createInitialOperationsState, isOperationsState, migrateLegacyOperationsState } from './store'
+import { createInitialOperationsState, isOperationsState, loadOperationsState, migrateLegacyOperationsState, OPERATIONS_STORAGE_KEY } from './store'
 import { createOnlineFuneralCase, createOnlinePolicyApplication } from './intake'
+
+afterEach(() => vi.unstubAllGlobals())
 
 const policy: PolicyApplication = {
   id: 'policy-1',
@@ -74,23 +77,35 @@ const funeralCase: FuneralCase = {
 }
 
 describe('operations workflow helpers', () => {
-  it('keeps cash quotations and policy claims on separate case timelines', () => {
+  it('routes next actions to the corresponding case workflow', () => {
+    expect(getCaseStageActionTab('Showroom quotation', 'cash-walk-in')).toBe('finance')
+    expect(getCaseStageActionTab('Claim and service forms completed', 'cash-walk-in')).toBe('forms')
+    expect(getCaseStageActionTab('Case intake and eligibility / payment path', 'cash-walk-in')).toBe('finance')
+    expect(getCaseStageActionTab('Case intake and eligibility / payment path', 'policy-covered')).toBe('forms')
+    expect(getCaseStageActionTab('Body removal / collection coordination', 'cash-walk-in')).toBe('transport')
+    expect(getCaseStageActionTab('Burial order and police clearance', 'cash-walk-in')).toBe('documents')
+  })
+
+  it('creates cash and policy timelines with only their applicable first action', () => {
     const cashStages = createCaseStages('cash-walk-in')
     const policyStages = createCaseStages('policy-covered')
 
-    expect(cashStages.map((stage) => stage.label).slice(0, 4)).toEqual([
-      'Client consultation / claim review',
-      'Showroom quotation',
-      'Service forms completed',
-      'Case intake and payment path',
-    ])
-    expect(policyStages.map((stage) => stage.label).slice(0, 3)).toEqual([
-      'Client consultation / claim review',
-      'Claim and service forms completed',
-      'Case intake and eligibility / payment path',
-    ])
-    expect(policyStages.some((stage) => stage.label === 'Showroom quotation')).toBe(false)
-    expect(getCaseStagesForType(cashStages, 'policy-covered').some((stage) => stage.label === 'Showroom quotation')).toBe(false)
+    expect(cashStages.map((stage) => stage.label)).toContain('Showroom quotation')
+    expect(cashStages.map((stage) => stage.label)).toContain('Service forms completed')
+    expect(cashStages.map((stage) => stage.label)).not.toContain('Claim and service forms completed')
+    expect(policyStages.map((stage) => stage.label)).toContain('Claim and service forms completed')
+    expect(policyStages.map((stage) => stage.label)).not.toContain('Showroom quotation')
+  })
+
+  it('hides the legacy showroom stage from policy next actions and closure checks', () => {
+    const policyStages = [
+      { id: 'showroom', label: 'Showroom quotation', status: 'not-started' as const, assignedTo: '', notes: '', blocker: '' },
+      { id: 'claim', label: 'Claim and service forms completed', status: 'not-started' as const, assignedTo: '', notes: '', blocker: '' },
+    ]
+
+    expect(getCaseStagesForType(policyStages, 'policy-covered').map((stage) => stage.label)).toEqual(['Claim and service forms completed'])
+    expect(caseClosureBlockers({ ...funeralCase, type: 'policy-covered', stages: policyStages })).toContain('Complete or cancel every operational stage, including close-out.')
+    expect(caseClosureBlockers({ ...funeralCase, type: 'policy-covered', stages: [policyStages[0]!] })).not.toContain('Complete or cancel every operational stage, including close-out.')
   })
 
   it('only allows activation after approval and all required checks', () => {
@@ -170,6 +185,31 @@ describe('operations workflow helpers', () => {
     expect(isOperationsState({ version: 1, policies: [], cases: [], catalogue: [], audit: [] })).toBe(false)
     expect(isOperationsState({ version: 2, policies: [], cases: [], catalogue: [], audit: [] })).toBe(false)
     expect(createInitialOperationsState().exhumations[0].requirements).toHaveLength(EXHUMATION_REQUIREMENTS.length)
+  })
+
+  it('adds newly required unpriced quotation services to existing demo workspaces without replacing staff pricing', () => {
+    const savedState = createInitialOperationsState('2026-01-01T00:00:00.000Z')
+    savedState.catalogue = [
+      { ...savedState.catalogue[0], price: 45, currency: 'USD' },
+      ...savedState.catalogue.slice(1, 5),
+      { id: 'custom-item', name: 'Custom service', category: 'Service', description: '', price: 10, currency: 'USD', active: true, createdAt: '2026-01-01T00:00:00.000Z' },
+    ]
+    const storage = new Map([[OPERATIONS_STORAGE_KEY, JSON.stringify(savedState)]])
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+      },
+    })
+
+    const loaded = loadOperationsState()
+
+    expect(loaded.catalogue.find((item) => item.id === 'demo-service-1')).toMatchObject({ price: 45, currency: 'USD' })
+    expect(loaded.catalogue.find((item) => item.id === 'custom-item')).toBeDefined()
+    const undertakerFees = loaded.catalogue.find((item) => item.name === 'Undertakers fees')
+    expect(undertakerFees).toMatchObject({ active: true, unit: 'service' })
+    expect(undertakerFees?.price).toBeUndefined()
+    expect(JSON.parse(storage.get(OPERATIONS_STORAGE_KEY) ?? '{}').catalogue).toHaveLength(20)
   })
 
   it('migrates existing local operations data without discarding its records', () => {

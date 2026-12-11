@@ -25,13 +25,16 @@ export function clearSession(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: [PRIVATE_QUERY_ROOT] })
 }
 
+export async function storeAuthenticatedUser(queryClient: QueryClient, user: User): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: meQueryKey, exact: true })
+  clearSignOutIntent()
+  queryClient.removeQueries({ queryKey: [PRIVATE_QUERY_ROOT] })
+  queryClient.setQueryData(meQueryKey, user)
+}
+
 function useStoreUser() {
   const queryClient = useQueryClient()
-  return (user: User) => {
-    clearSignOutIntent()
-    queryClient.removeQueries({ queryKey: [PRIVATE_QUERY_ROOT] })
-    queryClient.setQueryData(meQueryKey, user)
-  }
+  return (user: User) => storeAuthenticatedUser(queryClient, user)
 }
 
 export const useRequestOtp = () => useMutation({ mutationFn: requestOtp })
@@ -39,7 +42,10 @@ export const useRequestOtp = () => useMutation({ mutationFn: requestOtp })
 export function useSignIn() {
   const storeUser = useStoreUser()
   // A staff challenge is not a session yet: nothing is stored until the second step succeeds.
-  return useMutation({ mutationFn: signIn, onSuccess: (result) => { if (!isMfaChallenge(result)) storeUser(result) } })
+  return useMutation({
+    mutationFn: signIn,
+    onSuccess: (result) => (isMfaChallenge(result) ? undefined : storeUser(result)),
+  })
 }
 
 export function useMfaVerify() {

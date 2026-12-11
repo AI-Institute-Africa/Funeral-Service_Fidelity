@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/Icon'
 import { StatusChip } from '@/components/ui/StatusChip'
 import { PublicShareBar } from '@/components/ui/PublicShareBar'
 import { memorialPath, paths } from '@/config/routes'
+import { env } from '@/lib/env'
 import {
   caseProgress,
   contributionTotals,
@@ -50,6 +51,22 @@ export default function ContributePage() {
   const [report, setReport] = useState({ category: 'report', reason: '' })
   const [reportNote, setReportNote] = useState('')
   const dialogRef = useRef<HTMLDialogElement>(null)
+
+  if (!env.useMock) {
+    return (
+      <div className="cw-public">
+        <div className="container cw-public__inner cw-public__unavailable">
+          <div className="cw-public__unavailable-card">
+            <span className="cw-public__unavailable-icon"><Icon name="wallet" size={28} /></span>
+            <p className="cw-eyebrow">Chema Wallet</p>
+            <h1>Live contributions are not available</h1>
+            <p>The contribution flow in this build is a demonstration and has no live payment provider or persistent wallet service connected.</p>
+            <Link className="btn btn--primary" to={paths.home}>Back to the website</Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const contributions = item ? contributionsForCase(state, item.id) : []
   const totals = contributionTotals(contributions)
@@ -157,23 +174,6 @@ export default function ContributePage() {
     setState(resolved.state)
     setResult(resolved.data)
     setStage(outcome === 'successful' ? 'success' : outcome === 'failed' ? 'failed' : 'pending')
-    if (outcome === 'successful') {
-      try {
-        void fetch('/api/whatsapp/notify-chema', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'contribution',
-            caseRef: item.caseRef,
-            deceasedName: publicName,
-            amount: value,
-            contributorName: anonymous ? 'Anonymous Supporter' : (name.trim() || 'Supporter'),
-            method,
-            message: message.trim(),
-          }),
-        })
-      } catch (_) {}
-    }
   }
 
   async function checkPending() {
@@ -388,7 +388,7 @@ export default function ContributePage() {
               <p className="cw-eyebrow">How your contribution is handled</p>
               <h2 id="cw-controls-title">Clear, protected and separate</h2>
               <ul className="cw-check-list">
-                <li>Your payment is handed to an approved provider checkout. This demo never collects a PIN, OTP or card number.</li>
+                <li>This demo does not connect to a payment provider. Choose a method to preview the experience; no PIN, OTP or card number is collected.</li>
                 <li>If a payment is pending or unknown, it is not counted as money raised and cannot be paid out.</li>
                 <li>Anonymous display hides your name publicly; the payment and audit record still exist for authorised staff.</li>
                 <li>Your message appears only after moderation and only if the family allows in loving memory messages.</li>
@@ -543,7 +543,7 @@ export default function ContributePage() {
 
             <div className="cw-public__assurance">
               <Icon name="shield" size={18} />
-              <p><strong>Verified case, separate sources.</strong> This page accepts community contributions only. A Fidelity benefit, if any, is handled separately through Fidelity Claims.</p>
+              <p><strong>No sign-in required to support a family.</strong> This public demo page accepts simulated community contributions only. Entries stay in this browser; no money moves. A Fidelity benefit, if any, is handled separately through Fidelity Claims.</p>
             </div>
 
             <button type="button" className="cw-report-link" onClick={openReport}>

@@ -98,8 +98,6 @@ export const policyRecords: PolicyRecord[] = [
   ...extraRecord('FLA-512930', '29-114477-C-12', 'Memory Chikore', 'Legacy family plan', 'active', 12500, 22, 12, 26, 40, 6, [['Tendai Chikore', 'Spouse', 60], ['Ruvarashe Chikore', 'Daughter', 40]]),
   ...extraRecord('FLA-290775', '75-330120-D-07', 'Nomsa Dlamini', 'Essential plan', 'grace', 4200, 8, 18, 5, 8, 6, [['Zanele Dlamini', 'Mother', 100]]),
   ...extraRecord('FLA-377641', '12-998201-N-44', 'Thabo Ndlovu', 'Essential plan', 'active', 4200, 8, 6, 25, 6, 6, [['Nomalanga Ndlovu', 'Spouse', 100]]),
-  // Chipo Customer, the client in the local demo (backend/scripts/demo.ts).
-  ...extraRecord('FLA-600812', '47-305118-F-63', 'Chipo Customer', 'Legacy family plan', 'active', 12500, 22, 30, 25, 30, 6, [['Tawanda Customer', 'Son', 60], ['Rumbi Customer', 'Daughter', 40]]),
   ...extraRecord('FLA-455103', '60-571342-P-19', 'Tendai Phiri', 'Comfort family plan', 'lapsed', 7800, 14, 5, 12, 5, 6, [['Chiedza Phiri', 'Spouse', 100]]),
 ]
 
@@ -111,8 +109,6 @@ export const demoPolicyLinks: Record<string, string> = {
   'u-dlamini': 'FLA-290775',
   'u-ndlovu': 'FLA-377641',
   'u-phiri': 'FLA-455103',
-  // Chipo Customer's fixed user ID in the local demo (backend/scripts/demo.ts).
-  '00000000-0000-4000-8000-00000000c41f': 'FLA-600812',
 }
 
 /** Policy numbers and IDs are matched ignoring case, spaces and punctuation. */

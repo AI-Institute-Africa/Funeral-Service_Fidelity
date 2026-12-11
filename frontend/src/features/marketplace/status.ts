@@ -22,9 +22,7 @@ export const TRACKING_STEPS: { status: OrderStatus; label: string }[] = [
 
 /** Index of the furthest tracking step reached, or -1 if the order hasn't been paid. */
 export function trackingIndex(status: OrderStatus): number {
-  // A delivered order is shown as closed.
-  const shown = status === 'delivered' ? 'closed' : status
-  return TRACKING_STEPS.findIndex((step) => step.status === shown)
+  return TRACKING_STEPS.findIndex((step) => step.status === status)
 }
 
 export const needsPayment = (order: Pick<Order, 'status' | 'payment'>): boolean =>
