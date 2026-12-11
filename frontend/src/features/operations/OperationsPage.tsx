@@ -73,6 +73,7 @@ import {
   type TransportStatus,
 } from './data'
 import { createInitialOperationsState, loadOperationsState, OPERATIONS_STORAGE_KEY, saveOperationsState } from './store'
+import '../admin/portal.css'
 import './operations.css'
 
 type CaseTab = 'overview' | 'checklist' | 'timeline' | 'documents' | 'transport' | 'finance' | 'wallet' | 'activity' | 'whatsapp' | 'feedback'
@@ -1022,12 +1023,12 @@ function CaseList({
       </details>
 
       {cases.length ? (
-        <div className="table-wrap">
+        <div className="table-wrap operations__case-list">
           <table className="data-table">
             <thead><tr><th>Case</th><th>Path</th><th>Customer / deceased</th><th>Burial</th><th>Coordinator</th><th>Status</th></tr></thead>
             <tbody>{cases.map((item) => (
               <tr key={item.id}>
-                <td data-label="Case"><button className="row-link" type="button" onClick={() => onOpen(item.id)}>{item.reference}</button><span className="cell-stack"><span>{item.branch}</span></span></td>
+                <td data-label="Case"><span className="cell-stack"><button className="row-link" type="button" onClick={() => onOpen(item.id)}>{item.reference}</button><span>{item.branch}</span></span></td>
                 <td data-label="Path">{item.type === 'cash-walk-in' ? 'Cash walk-in' : 'Policy-covered'}</td>
                 <td data-label="Customer / deceased"><span className="cell-stack"><strong>{item.customerName}</strong><span>{item.deceasedName}</span></span></td>
                 <td data-label="Burial">{item.funeralAt || 'Not set'}</td>
