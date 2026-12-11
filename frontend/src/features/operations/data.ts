@@ -503,6 +503,9 @@ export const POLICY_STATUSES: { value: PolicyStatus; label: string }[] = [
 ]
 
 export const STAGE_TEMPLATES = [
+  'Client consultation / claim review',
+  'Showroom quotation',
+  'Claim and service forms completed',
   'Case intake and eligibility / payment path',
   'Body removal / collection coordination',
   'Transport to mortuary / overnight facility',
@@ -568,6 +571,9 @@ export const STAFF_DIRECTORY: Record<string, { name: string; role: string; phone
 }
 
 export const DEFAULT_STAGE_STAFF: string[] = [
+  'Nomsa Ndlovu',
+  'Tariro Chikwanha',
+  'Nomsa Ndlovu',
   'Farai Gumbo',
   'Nomsa Ndlovu',
   'Farai Gumbo',
@@ -588,17 +594,31 @@ export function getStaffContact(name?: string | null): { name: string; role: str
   return { name: name.trim(), role: 'Fidelity Coordinator', phone: '+263 790 499 962' }
 }
 
-export function createCaseStages(): CaseStage[] {
-  return STAGE_TEMPLATES.map((label, index) => ({
+export function getCaseStagesForType(stages: CaseStage[], type: CaseType): CaseStage[] {
+  return stages.flatMap((stage) => {
+    if (type === 'policy-covered' && stage.label === 'Showroom quotation') return []
+    if (type === 'cash-walk-in' && stage.label === 'Claim and service forms completed') {
+      return [{ ...stage, label: 'Service forms completed' }]
+    }
+    if (type === 'cash-walk-in' && stage.label === 'Case intake and eligibility / payment path') {
+      return [{ ...stage, label: 'Case intake and payment path' }]
+    }
+    return [stage]
+  })
+}
+
+export function createCaseStages(type: CaseType = 'cash-walk-in'): CaseStage[] {
+  const stages = STAGE_TEMPLATES.map((label, index) => ({
     id: `stage-${index + 1}`,
     label,
-    status: 'not-started',
+    status: 'not-started' as const,
     assignedTo: DEFAULT_STAGE_STAFF[index] ?? '',
     notes: '',
     blocker: '',
     steps: createDefaultTaskSteps(label),
     logbook: [],
   }))
+  return getCaseStagesForType(stages, type)
 }
 
 export function canActivatePolicy(policy: PolicyApplication): boolean {
@@ -707,7 +727,7 @@ export function caseClosureBlockers(funeralCase: FuneralCase): string[] {
     if (funeralCase.checklist.some((item) => !item.removedAt && !['completed', 'cancelled'].includes(item.status))) {
       blockers.push('Complete or cancel every active checklist item.')
     }
-    if (funeralCase.stages.some((stage) => !['completed', 'cancelled'].includes(stage.status))) {
+    if (getCaseStagesForType(funeralCase.stages, funeralCase.type).some((stage) => !['completed', 'cancelled'].includes(stage.status))) {
       blockers.push('Complete or cancel every operational stage, including close-out.')
     }
     if (funeralCase.documents.some((document) => document.status !== 'verified')) {

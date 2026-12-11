@@ -41,6 +41,7 @@ import {
   createCaseStages,
   createDefaultTaskSteps,
   formatMoney,
+  getCaseStagesForType,
   makeReference,
   nextContributionStatuses,
   nextPaymentStatuses,
@@ -218,11 +219,11 @@ function OperationsPage() {
           const current = stateRef.current
           const existingRefs = new Set(current.cases.map((item) => item.reference))
           const additions: FuneralCase[] = reported
-            .filter((fc) => !existingRefs.has(fc.reference))
+            .filter((fc) => fc.caseType === 'POLICY_COVERED' && !existingRefs.has(fc.reference))
             .map((fc) => ({
               id: fc.id,
               reference: fc.reference,
-              type: fc.caseType === 'WALK_IN_COVERAGE' ? 'cash-walk-in' : 'policy-covered',
+              type: 'policy-covered',
               customerName: fc.reporterName,
               phone: fc.contactPhone,
               deceasedName: fc.deceasedName || fc.reporterName,
@@ -238,7 +239,7 @@ function OperationsPage() {
               policyReference: fc.policyNumber || undefined,
               intakeChannel: 'online',
               postMortem: 'pending',
-              stages: createCaseStages(),
+              stages: createCaseStages('policy-covered'),
               checklist: fc.requestedServices.map((svc, idx) => ({
                 id: `chk-${fc.id}-${idx}`,
                 name: svc,
@@ -461,7 +462,7 @@ function OperationsPage() {
       policyReference: type === 'policy-covered' ? activePolicy?.reference ?? knownPolicy?.number : undefined,
       intakeChannel: 'staff',
       postMortem: 'pending',
-      stages: createCaseStages(),
+      stages: createCaseStages(type),
       checklist: [],
       documents: [],
       movements: [],
@@ -812,7 +813,7 @@ function Dashboard({
     if (filters.dateFrom && item.createdAt.slice(0, 10) < filters.dateFrom) return false
     if (filters.dateTo && item.createdAt.slice(0, 10) > filters.dateTo) return false
     if (filters.burialDate && item.funeralAt !== filters.burialDate) return false
-    if (filters.team && ![item.coordinator, ...item.stages.map((stage) => stage.assignedTo), ...item.checklist.map((task) => task.assignedTo)].some((team) => team.toLowerCase().includes(filters.team.toLowerCase()))) return false
+    if (filters.team && ![item.coordinator, ...getCaseStagesForType(item.stages, item.type).map((stage) => stage.assignedTo), ...item.checklist.map((task) => task.assignedTo)].some((team) => team.toLowerCase().includes(filters.team.toLowerCase()))) return false
     if (filters.priority !== 'all' && item.priority !== filters.priority) return false
     if (filters.paymentStatus !== 'all' && !item.payments.some((payment) => payment.status === filters.paymentStatus)) return false
     if (filters.walletStatus !== 'all' && !item.contributions.some((contribution) => contribution.status === filters.walletStatus)) return false
@@ -823,7 +824,7 @@ function Dashboard({
   const missingDocuments = filtered.reduce((count, item) => count + item.documents.filter((doc) => ['missing', 'received', 'under-review'].includes(doc.status)).length, 0)
   const incompleteChecklist = filtered.filter((item) => item.checklist.some((task) => !['completed', 'cancelled'].includes(task.status))).length
   const pendingContributions = filtered.reduce((count, item) => count + item.contributions.filter((entry) => ['recorded', 'pending-confirmation', 'needs-review'].includes(entry.status)).length, 0)
-  const overdueStages = filtered.reduce((count, item) => count + item.stages.filter((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)).length, 0)
+  const overdueStages = filtered.reduce((count, item) => count + getCaseStagesForType(item.stages, item.type).filter((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)).length, 0)
   const postMortemPending = filtered.filter((item) => item.postMortem === 'pending').length
   const unpaidCases = filtered.filter((item) => item.quotes.some((quote) => caseBalance(item, quote.currency) > 0)).length
   const unassignedCases = filtered.filter((item) => !item.coordinator.trim()).length
@@ -893,7 +894,7 @@ function Dashboard({
           else onFilter({ type: filters.caseType, status: filters.status, branch: filters.branch })
         }} />
         <Metric label="Overdue stage milestones" value={overdueStages} onClick={() => {
-          const target = filtered.find((item) => item.stages.some((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)))
+          const target = filtered.find((item) => getCaseStagesForType(item.stages, item.type).some((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)))
           if (target) onOpenCase(target.id, 'timeline')
           else onFilter({ type: filters.caseType, status: filters.status, branch: filters.branch })
         }} />
@@ -1062,14 +1063,14 @@ function CaseWorkspace({
   editLocked: boolean
   onSection: (section: OperationsSection) => void
 }) {
-  const [tab, setTab] = useState(initialTab)
+  const [tab, setTab] = useState<CaseTab>(item.type === 'policy-covered' && initialTab === 'finance' ? 'overview' : initialTab)
   const tabs: { value: CaseTab; label: string }[] = [
     { value: 'overview', label: 'Overview' },
     { value: 'checklist', label: 'Checklist & services' },
     { value: 'timeline', label: 'Funeral timeline' },
     { value: 'documents', label: 'Documents' },
     { value: 'transport', label: 'Transport' },
-    { value: 'finance', label: 'Quotes & payments' },
+    ...(item.type === 'cash-walk-in' ? [{ value: 'finance' as const, label: 'Quotes & payments' }] : []),
     { value: 'wallet', label: 'Chema Wallet' },
     { value: 'activity', label: 'Activity' },
     { value: 'whatsapp', label: '📲 WhatsApp alerts' },
@@ -1339,7 +1340,7 @@ function CaseWhatsAppTab({ item }: { item: FuneralCase }) {
 function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCase; onTab: (tab: CaseTab) => void; onSection: (section: OperationsSection) => void; changeCase: ChangeCase }) {
   const completedTasks = item.checklist.filter((task) => task.status === 'completed').length
   const verifiedDocs = item.documents.filter((document) => document.status === 'verified').length
-  const openStages = item.stages.filter((stage) => stage.status !== 'completed' && stage.status !== 'cancelled')
+  const openStages = getCaseStagesForType(item.stages, item.type).filter((stage) => stage.status !== 'completed' && stage.status !== 'cancelled')
   return (
     <div className="operations__columns">
       <div className="page-stack">
@@ -1367,12 +1368,20 @@ function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCas
           <Metric label="Documents verified" value={verifiedDocs} onClick={() => onTab('documents')} />
           <Metric label="Wallet entries" value={item.contributions.length} onClick={() => onTab('wallet')} />
         </div>
-        <section className="card operations__panel">
-          <h3>Finance snapshot</h3>
-          {item.quotes.length ? item.quotes.map((quote) => <p key={quote.id}><strong>{quote.reference}</strong> · {labelFor(QUOTE_STATUSES, quote.status)} · {formatMoney(quoteTotal(quote), quote.currency)}</p>) : <p className="muted">No quotation has been recorded.</p>}
-          <p><button className="link-arrow" type="button" onClick={() => onTab('finance')}>Open quotations & payments →</button></p>
-          <p><button className="link-arrow" type="button" onClick={() => onSection('wallet')}>View all Chema Wallet entries →</button></p>
-        </section>
+        {item.type === 'cash-walk-in' ? (
+          <section className="card operations__panel">
+            <h3>Showroom quotation</h3>
+            {item.quotes.length ? item.quotes.map((quote) => <p key={quote.id}><strong>{quote.reference}</strong> · {labelFor(QUOTE_STATUSES, quote.status)} · {formatMoney(quoteTotal(quote), quote.currency)}</p>) : <p className="muted">No showroom quotation has been recorded.</p>}
+            <p><button className="link-arrow" type="button" onClick={() => onTab('finance')}>Open showroom quotation →</button></p>
+            <p><button className="link-arrow" type="button" onClick={() => onSection('wallet')}>View all Chema Wallet entries →</button></p>
+          </section>
+        ) : (
+          <section className="card operations__panel">
+            <h3>Policy funeral claim</h3>
+            <p className="muted">Complete the claim and service forms for this policy-covered case. Showroom quotation is not part of this pathway.</p>
+            <p><button className="link-arrow" type="button" onClick={() => onTab('documents')}>Open claim documents →</button></p>
+          </section>
+        )}
       </div>
     </div>
   )
@@ -1762,11 +1771,12 @@ function ChecklistWorkspace({ item, catalogue, staffOptions, actor, changeCase }
 function TimelineWorkspace({ item, staffOptions, actor, changeCase }: { item: FuneralCase; staffOptions: StaffOption[]; actor: string; changeCase: ChangeCase }) {
   const [reopenReasons, setReopenReasons] = useState<Record<string, string>>({})
   const [stageError, setStageError] = useState('')
+  const stages = getCaseStagesForType(item.stages, item.type)
   return (
     <div className="page-stack">
       <div className="operations__notice"><strong>Flexible sequence</strong><span>Stages may overlap or be updated out of order. Reopening a completed stage requires a reason; this prototype does not enforce operational dependencies.</span></div>
       <section className="operations__timeline">
-        {item.stages.map((stage, index) => (
+        {stages.map((stage, index) => (
           <article className="card operations__stage" key={stage.id}>
             <div className="operations__stage-marker">{index + 1}</div>
             <div className="operations__stage-content">

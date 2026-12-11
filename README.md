@@ -79,6 +79,8 @@ With Docker running and both projects installed, run `npm run demo` in `backend/
 
 Administrators can upload approved Excel policy workbooks using either supported layout. Signed-in customers can register policy-covered funeral cases or request walk-in coverage consultations; Fidelity administrators can assign coordinators. With explicit reporter consent, the WhatsApp bridge creates a private group for the verified contact and adds assigned Fidelity staff. Customers can invite relatives only after confirming their consent. Cases, assignments, group status, participant consent and audit events are stored server-side.
 
+In the staff operations timeline, a cash funeral case follows consultation, showroom quotation and service forms. A policy-covered funeral case follows the claim and service-form path and does not include a showroom quotation. A walk-in request for new policy cover remains a separate consultation, not a cash funeral case.
+
 The after-funeral survey is ready to send as soon as a case reaches Completed or Closed in Funeral Operations and its stages and tasks are finished. The WhatsApp bridge sends the invitation to the active, consented case group. The link accepts feedback for seven days after sending. Admins can review the status and responses under Survey results in the Case Workspace or expand the survey section in Funeral cases.
 
 To enable live invitations, apply the survey migration, rebuild and run the API and WhatsApp bridge, and set `FRONTEND_ORIGIN` to the family's public HTTPS app origin. Keep the application's signing secret consistent across both processes. Cases without a verified group wait for an active link to a group before any invitation is sent.

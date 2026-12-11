@@ -26,6 +26,9 @@ import { createSmsProvider } from '../alerts/providers/sms'
 import { isFuneralSurveyReady, syncFuneralSurveySchedule } from '../cases/funeralSurvey'
 
 const STAGE_TEMPLATES = [
+  'Client consultation / claim review',
+  'Showroom quotation',
+  'Claim and service forms completed',
   'Case intake and eligibility / payment path',
   'Body removal / collection coordination',
   'Transport to mortuary / overnight facility',
@@ -59,7 +62,7 @@ const TOKEN_FEATURES = [
   { feature: 'stream-replay', label: 'Funeral recording replay' },
 ]
 
-function createCaseStages(): Array<{
+function createCaseStages(caseType: 'cash-walk-in' | 'policy-covered' = 'cash-walk-in'): Array<{
   id: string
   label: string
   status: string
@@ -70,7 +73,7 @@ function createCaseStages(): Array<{
   plannedAt?: string
   completedAt?: string
 }> {
-  return STAGE_TEMPLATES.map((label, index) => ({
+  const stages = STAGE_TEMPLATES.map((label, index) => ({
     id: `stage-${index + 1}`,
     label,
     status: 'not-started',
@@ -78,6 +81,16 @@ function createCaseStages(): Array<{
     notes: '',
     blocker: '',
   }))
+  return stages.flatMap((stage) => {
+    if (caseType === 'policy-covered' && stage.label === 'Showroom quotation') return []
+    if (caseType === 'cash-walk-in' && stage.label === 'Claim and service forms completed') {
+      return [{ ...stage, label: 'Service forms completed' }]
+    }
+    if (caseType === 'cash-walk-in' && stage.label === 'Case intake and eligibility / payment path') {
+      return [{ ...stage, label: 'Case intake and payment path' }]
+    }
+    return [stage]
+  })
 }
 
 const plusDays = (days: number) => {
@@ -293,9 +306,10 @@ async function syncCustomerCases(): Promise<void> {
     })
 
     for (const raw of rawCases) {
+      if (raw.caseType !== 'POLICY_COVERED') continue
       const existing = await prisma.operationCase.findUnique({ where: { reference: raw.reference } })
       if (!existing) {
-        const stages = createCaseStages()
+        const stages = createCaseStages('policy-covered')
         if (raw.status === 'ASSIGNED' || raw.status === 'IN_PROGRESS') {
           stages[0] = { ...stages[0], status: 'completed', actualAt: raw.createdAt.toISOString() }
         }
@@ -307,7 +321,7 @@ async function syncCustomerCases(): Promise<void> {
           data: {
             id: raw.id,
             reference: raw.reference,
-            caseType: raw.caseType === 'POLICY_COVERED' ? 'policy-covered' : 'cash-walk-in',
+            caseType: 'policy-covered',
             customerName: raw.reporterName,
             phone: raw.contactPhone,
             deceasedName: raw.deceasedName || 'Not specified',
@@ -633,7 +647,7 @@ export function createOperationsRouter(): Router {
             status: body.status || 'new',
             intakeChannel: body.intakeChannel || 'staff',
             postMortem: body.postMortem || 'pending',
-            stages: body.stages || createCaseStages(),
+            stages: body.stages || createCaseStages(caseType),
             checklist: body.checklist || [],
             documents: body.documents || [],
             movements: body.movements || [],
@@ -953,7 +967,7 @@ export function createOperationsRouter(): Router {
         policyReference: body.policyReference || null,
         intakeChannel: body.intakeChannel || 'staff',
         postMortem: body.postMortem || 'pending',
-        stages: body.stages || createCaseStages(),
+        stages: body.stages || createCaseStages(body.caseType === 'policy-covered' ? 'policy-covered' : 'cash-walk-in'),
         checklist: body.checklist || [],
         documents: body.documents || [],
         movements: body.movements || [],
