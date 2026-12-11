@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Section } from '@/components/ui/Section'
 import { getMyFuneralTasks, updateMyFuneralTask, type CaseTaskRecord, type CaseTaskStatus } from './cases-api'
-import { matchesTaskFilter, matchesTaskSearch, taskActions, taskFilters, type TaskAction, type TaskFilter } from './task-filters'
-import '../admin/portal.css'
 import './cases.css'
 
 function statusLabel(status: CaseTaskStatus): string {
   return status.replaceAll('_', ' ').toLowerCase()
+}
+
+function updateStatus(value: string): Exclude<CaseTaskStatus, 'ASSIGNED'> | null {
+  if (value === 'IN_PROGRESS' || value === 'COMPLETED' || value === 'BLOCKED') return value
+  return null
 }
 
 function MyTasksPage() {
@@ -15,8 +18,6 @@ function MyTasksPage() {
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [filter, setFilter] = useState<TaskFilter>('open')
-  const [search, setSearch] = useState('')
 
   useEffect(() => {
     const load = () => {
@@ -37,10 +38,18 @@ function MyTasksPage() {
     }
   }, [])
 
-  const updateTask = async (task: CaseTaskRecord, status: TaskAction['status'], form: HTMLFormElement | null) => {
-    const note = String((form ? new FormData(form) : null)?.get('note') ?? '').trim()
+  const updateTask = async (event: FormEvent<HTMLFormElement>, task: CaseTaskRecord) => {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const values = new FormData(formElement)
+    const status = updateStatus(String(values.get('status') ?? ''))
+    const note = String(values.get('note') ?? '').trim()
+    if (!status) {
+      setError('Choose a task status before saving.')
+      return
+    }
     if (status === 'BLOCKED' && !note) {
-      setError(`Add a short reason in the note for ${task.code} before asking for help.`)
+      setError('Add a short reason when blocking a task.')
       return
     }
     setBusyId(task.id)
@@ -52,7 +61,6 @@ function MyTasksPage() {
       setNotice(notification.status === 'failed'
         ? `${result.task.code} saved as ${statusLabel(result.task.status)}. The family group could not be notified: ${notification.detail}`
         : `${result.task.code} saved as ${statusLabel(result.task.status)}${notification.status === 'sent' ? ' and the case group was notified' : ''}.`)
-      form?.reset()
       setTasks(await getMyFuneralTasks())
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The task update could not be saved.')
@@ -63,10 +71,6 @@ function MyTasksPage() {
 
   const openCount = tasks.filter((task) => task.status !== 'COMPLETED').length
   const blockedCount = tasks.filter((task) => task.status === 'BLOCKED').length
-  const visible = useMemo(
-    () => tasks.filter((task) => matchesTaskFilter(task, filter) && matchesTaskSearch(task, search)),
-    [tasks, filter, search],
-  )
 
   return (
     <Section containerClassName="cases-page">
@@ -85,22 +89,8 @@ function MyTasksPage() {
         {notice && <p className="cases__notice" role="status">{notice}</p>}
         {loading && <p role="status">Loading your tasks…</p>}
         {!loading && tasks.length === 0 && <div className="card cases__empty"><h2>No tasks assigned</h2><p>New funeral case assignments will appear here and be sent to your WhatsApp number when it is on your staff profile.</p></div>}
-        {tasks.length > 0 && <div className="portal-toolbar">
-          <div className="portal-toolbar__chips" role="group" aria-label="Filter tasks">
-            {taskFilters.map((chip) => (
-              <button key={chip.id} type="button" className="chip" aria-pressed={filter === chip.id} onClick={() => setFilter(chip.id)}>
-                {chip.label} ({tasks.filter((task) => matchesTaskFilter(task, chip.id)).length})
-              </button>
-            ))}
-          </div>
-          <label className="portal-search">
-            <span className="visually-hidden">Search tasks</span>
-            <input type="search" className="input" placeholder="Search by task, case or title" value={search} onChange={(event) => setSearch(event.target.value)} />
-          </label>
-        </div>}
-        {tasks.length > 0 && visible.length === 0 && <p className="muted" role="status">No tasks match this filter{search.trim() ? ' and search' : ''}.</p>}
         <div className="cases__list">
-          {visible.map((task) => (
+          {tasks.map((task) => (
             <article className="card cases__card" key={task.id}>
               <div className="cases__heading">
                 <div><p className="eyebrow">{task.caseReference} · {task.code}</p><h2>{task.title}</h2></div>
@@ -113,24 +103,21 @@ function MyTasksPage() {
               </p>
               {task.status === 'COMPLETED'
                 ? <p className="tasks__completed">Completed {task.completedAt ? new Date(task.completedAt).toLocaleString('en-GB') : ''}</p>
-                : <form className="tasks__update-form" onSubmit={(event) => event.preventDefault()}>
-                  <label className="field"><span className="field__label">Progress note <small>(required for “Needs help”)</small></span>
+                : <form className="tasks__update-form" onSubmit={(event) => void updateTask(event, task)}>
+                  <label className="field"><span className="field__label">Update status</span>
+                    <select className="select" name="status" required defaultValue={task.status === 'ASSIGNED' ? '' : task.status}>
+                      <option value="" disabled>Choose progress</option>
+                      <option value="IN_PROGRESS">In progress</option>
+                      <option value="COMPLETED">Completed</option>
+                      <option value="BLOCKED">Blocked — needs help</option>
+                    </select>
+                  </label>
+                  <label className="field"><span className="field__label">Progress note <small>(required if blocked)</small></span>
                     <textarea className="input" name="note" rows={2} maxLength={500} placeholder="Optional update for your team." />
                   </label>
-                  <div className="tasks__actions" role="group" aria-label={`Update ${task.code}`}>
-                    {taskActions(task.status).map((action) => (
-                      <button
-                        key={action.status}
-                        type="button"
-                        className={`btn btn--sm ${action.primary ? 'btn--primary' : 'btn--outline'}`}
-                        disabled={busyId !== ''}
-                        onClick={(event) => void updateTask(task, action.status, event.currentTarget.form)}
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-                    {busyId === task.id && <span className="muted" role="status">Saving…</span>}
-                  </div>
+                  <button className="btn btn--primary" type="submit" disabled={busyId === task.id}>
+                    {busyId === task.id ? 'Saving…' : 'Save update'}
+                  </button>
                 </form>}
               <p className="tasks__whatsapp-hint">WhatsApp: reply <strong>START {task.code}</strong>, <strong>DONE {task.code}</strong>, or <strong>BLOCKED {task.code} followed by a reason</strong>. If this is your only open task, you can reply <strong>DONE</strong> without the code.</p>
               {task.updates.length > 0 && <details className="cases__task-history">

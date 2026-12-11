@@ -23,6 +23,11 @@ const LETTER_ACTIONS: Record<string, AccessAction[]> = {
 
 export const NO_ACCESS: Access = { assignments: [], permissions: [] }
 
+export const DEMO_STAFF_ACCESS: Access = {
+  assignments: [{ role: 'FUNERAL_OPERATIONS', branchId: 'b-harare' }],
+  permissions: [{ role: 'FUNERAL_OPERATIONS', branchId: 'b-harare', modules: { cases: 'VEA', contacts: 'V', stream: 'V' } }],
+}
+
 /** True when any of the person's roles grants any of the listed actions in the module. */
 export function can(access: Access | undefined, module: AccessModule, ...actions: AccessAction[]): boolean {
   if (!access) return false

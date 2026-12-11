@@ -4,6 +4,7 @@ import { Icon, type IconName } from '@/components/ui/Icon'
 import { PublicShareBar } from '@/components/ui/PublicShareBar'
 import { anchor, contributePath, paths } from '@/config/routes'
 import { site } from '@/config/site'
+import { visibleWalletCases } from '@/features/chema-wallet/data'
 import { chemaStore } from '@/features/chema-wallet/store'
 import { LinkPolicyForm } from './LinkPolicyForm'
 
@@ -93,9 +94,9 @@ export function ReferAndEarnCard() {
   )
 }
 
-export function ChemaWalletAccountCard() {
+export function ChemaWalletAccountCard({ userId, isFidelityAdmin }: { userId?: string; isFidelityAdmin: boolean }) {
   const [shareOpen, setShareOpen] = useState(false)
-  const chemaCases = chemaStore.getState().cases
+  const chemaCases = visibleWalletCases(chemaStore.getState().cases, userId, isFidelityAdmin)
   const activeChema = chemaCases.find((entry) => entry.activated && entry.contributionToken) ?? chemaCases.find((entry) => Boolean(entry.contributionToken))
   const shareUrl = activeChema?.contributionToken ? `${window.location.origin}${contributePath(activeChema.contributionToken)}` : ''
 
@@ -110,10 +111,14 @@ export function ChemaWalletAccountCard() {
         </h2>
       </div>
       <p className="muted" style={{ fontSize: '0.875rem', lineHeight: 1.5, marginBottom: '1rem' }}>
-        Collect contributions from relatives and friends. Demonstration only: no money is processed.
+        Use your existing Fidelity sign-in; there is no separate Chema login. This demonstration uses browser-stored sample data and does not process or settle real contributions.
       </p>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        <Link to={paths.accountChemaWallet} className="btn btn--primary btn--sm" style={{ width: '100%', justifyContent: 'center' }}>
+        <Link
+          to={paths.accountChemaWallet}
+          className="btn btn--primary btn--sm"
+          style={{ width: '100%', justifyContent: 'center' }}
+        >
           <Icon name="wallet" size={16} /> Open Chema Wallet
         </Link>
         {shareUrl && (

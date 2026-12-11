@@ -39,12 +39,41 @@ import { seedChemaState } from './seed'
 const KEY = 'fidelity.mock.chemaWallet.v2'
 const now = () => new Date().toISOString()
 
+function migrateLegacyFidelityWalletHolder(state: ChemaState): ChemaState {
+  let changed = false
+  const cases = state.cases.map((item) => {
+    if (item.id !== 'cw-fr-nyathi') return item
+    const mandate = item.mandate.map((person) => {
+      if (person.userId !== 'u-ndlovu-admin' || person.role !== 'administrator') return person
+      changed = true
+      return { ...person, userId: 'u-nyathi-wallet-holder', name: 'Rudo Nyathi', phoneMasked: '+263 •• ••• 0007' }
+    })
+    return mandate === item.mandate ? item : { ...item, mandate }
+  })
+  const payouts = state.payouts.map((payout) => {
+    if (payout.caseId !== 'cw-fr-nyathi' || payout.requestedByUserId !== 'u-ndlovu-admin') return payout
+    changed = true
+    return { ...payout, requestedBy: 'Rudo Nyathi', requestedByUserId: 'u-nyathi-wallet-holder' }
+  })
+  if (!changed) return state
+
+  const migrated = { ...state, cases, payouts }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(migrated))
+  } catch {
+    // Keep the corrected identity for this render if storage is unavailable.
+  }
+  return migrated
+}
+
 const read = (): ChemaState => {
   try {
     const raw = localStorage.getItem(KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as ChemaState
-      if (Array.isArray(parsed.cases) && Array.isArray(parsed.ledger) && Array.isArray(parsed.audit)) return parsed
+      if (Array.isArray(parsed.cases) && Array.isArray(parsed.ledger) && Array.isArray(parsed.audit)) {
+        return migrateLegacyFidelityWalletHolder(parsed)
+      }
     }
   } catch {
     // Fall through to a clean demo state if storage is unavailable or corrupt.

@@ -138,11 +138,25 @@ export function createInitialOperationsState(now = new Date().toISOString()): Op
     policies: [samplePolicy],
     cases: [sampleCase],
     catalogue: [
-      { id: 'demo-service-1', name: 'Body removal', category: 'Collection', description: 'Sample catalogue item', active: true, createdAt: now },
-      { id: 'demo-service-2', name: 'Mortuary / overnight', category: 'Mortuary', description: 'Sample catalogue item', active: true, createdAt: now },
-      { id: 'demo-service-3', name: 'Coffin / casket', category: 'Equipment', description: 'Sample catalogue item', active: true, createdAt: now },
-      { id: 'demo-service-4', name: 'Hearse / transport', category: 'Transport', description: 'Sample catalogue item', active: true, createdAt: now },
-      { id: 'demo-service-5', name: 'Tent and chairs', category: 'Equipment', description: 'Sample catalogue item', active: true, createdAt: now },
+      { id: 'demo-service-1', name: 'Body removal', category: 'Collection', description: 'Sample catalogue item', unit: 'service', active: true, createdAt: now },
+      { id: 'demo-service-2', name: 'Mortuary / overnight', category: 'Mortuary', description: 'Sample catalogue item', unit: 'night', active: true, createdAt: now },
+      { id: 'demo-service-3', name: 'Coffin / casket', category: 'Equipment', description: 'Sample catalogue item', unit: 'each', active: true, createdAt: now },
+      { id: 'demo-service-4', name: 'Hearse / transport', category: 'Transport', description: 'Sample catalogue item', unit: 'trip', active: true, createdAt: now },
+      { id: 'demo-service-5', name: 'Tent and chairs', category: 'Equipment', description: 'Sample catalogue item', unit: 'set', active: true, createdAt: now },
+      { id: 'demo-service-6', name: 'Undertakers fees', category: 'Service', description: 'Undertaker service fee', unit: 'service', active: true, createdAt: now },
+      { id: 'demo-service-7', name: 'Embalming', category: 'Mortuary', description: 'Embalming service', unit: 'service', active: true, createdAt: now },
+      { id: 'demo-service-8', name: 'Mortuary / day', category: 'Mortuary', description: 'Cold-room storage charged per day', unit: 'day', active: true, createdAt: now },
+      { id: 'demo-service-9', name: 'Wash and dress (normal)', category: 'Mortuary', description: 'Preparation service', unit: 'service', active: true, createdAt: now },
+      { id: 'demo-service-10', name: 'Consultation', category: 'Service', description: 'Funeral consultation', unit: 'consultation', active: true, createdAt: now },
+      { id: 'demo-service-11', name: 'Infectious / decomposed body handling', category: 'Mortuary', description: 'Special handling service', unit: 'service', active: true, createdAt: now },
+      { id: 'demo-service-12', name: 'Bus hire', category: 'Transport', description: 'Passenger transport hire', unit: 'trip', active: true, createdAt: now },
+      { id: 'demo-service-13', name: 'Mourners tent hire', category: 'Equipment', description: 'Tent hire for mourners', unit: 'event', active: true, createdAt: now },
+      { id: 'demo-service-14', name: 'Chairs hire', category: 'Equipment', description: 'Chair hire', unit: 'chair', active: true, createdAt: now },
+      { id: 'demo-service-15', name: 'Lace', category: 'Equipment', description: 'Casket lace', unit: 'set', active: true, createdAt: now },
+      { id: 'demo-service-16', name: 'Chapel hire', category: 'Venue', description: 'Chapel hire', unit: 'service', active: true, createdAt: now },
+      { id: 'demo-service-17', name: 'Repatriation documentation', category: 'Documentation', description: 'Repatriation document processing', unit: 'case', active: true, createdAt: now },
+      { id: 'demo-service-18', name: 'Flowers', category: 'Flowers', description: 'Floral arrangements', unit: 'arrangement', active: true, createdAt: now },
+      { id: 'demo-service-19', name: 'Grave tent and lowering machine', category: 'Equipment', description: 'Graveside equipment', unit: 'service', active: true, createdAt: now },
     ],
     exhumations: [sampleExhumation],
     tokenCharges: createDefaultTokenCharges(),
@@ -179,7 +193,15 @@ export function loadOperationsState(): OperationsState {
   if (!isOperationsState(parsed)) {
     throw new Error('Saved demo operations data has an unsupported format. Export it before clearing this site’s local storage.')
   }
-  return parsed
+  const savedCatalogueIds = new Set(parsed.catalogue.map((item) => item.id))
+  const missingDemoItems = createInitialOperationsState().catalogue.filter((item) =>
+    item.id.startsWith('demo-service-') && !savedCatalogueIds.has(item.id),
+  )
+  if (!missingDemoItems.length) return parsed
+
+  const upgraded = { ...parsed, catalogue: [...parsed.catalogue, ...missingDemoItems] }
+  saveOperationsState(upgraded)
+  return upgraded
 }
 
 export function saveOperationsState(state: OperationsState): void {

@@ -45,6 +45,49 @@ export async function updateOperationsCase(id: string, { type, ...data }: CaseEd
   return toFuneralCase(saved)
 }
 
+export async function createOperationsQuote(
+  caseId: string,
+  input: { requestId: string; lines: Array<{ catalogueItemId: string; quantity: number }>; notes: string },
+): Promise<{ quote: FuneralCase['quotes'][number]; updatedAt: string }> {
+  const saved = await post<{ quote: FuneralCase['quotes'][number]; updatedAt: string }>(
+    `/admin/operations/cases/${encodeURIComponent(caseId)}/quotes`,
+    input,
+  )
+  if (!saved?.quote?.id || !saved.quote.reference || !saved.updatedAt) {
+    throw new ApiError(502, 'quote_save_unconfirmed', 'The server did not confirm the quotation save.')
+  }
+  return saved
+}
+
+export async function updateOperationsQuoteStatus(
+  caseId: string,
+  quoteId: string,
+  status: FuneralCase['quotes'][number]['status'],
+): Promise<{ quote: FuneralCase['quotes'][number]; updatedAt: string }> {
+  const saved = await patch<{ quote: FuneralCase['quotes'][number]; updatedAt: string }>(
+    `/admin/operations/cases/${encodeURIComponent(caseId)}/quotes/${encodeURIComponent(quoteId)}`,
+    { status },
+  )
+  if (!saved?.quote?.id || !saved.updatedAt) {
+    throw new ApiError(502, 'quote_update_unconfirmed', 'The server did not confirm the quotation update.')
+  }
+  return saved
+}
+
+export async function createOperationsInvoice(
+  caseId: string,
+  quoteId: string,
+): Promise<{ quote: FuneralCase['quotes'][number]; updatedAt: string }> {
+  const saved = await post<{ quote: FuneralCase['quotes'][number]; updatedAt: string }>(
+    `/admin/operations/cases/${encodeURIComponent(caseId)}/quotes/${encodeURIComponent(quoteId)}/invoice`,
+    {},
+  )
+  if (!saved?.quote?.invoiceReference || !saved.updatedAt) {
+    throw new ApiError(502, 'invoice_save_unconfirmed', 'The server did not confirm the invoice.')
+  }
+  return saved
+}
+
 export async function createOperationsPolicy(data: Partial<PolicyApplication>): Promise<PolicyApplication> {
   return post<PolicyApplication>('/admin/operations/policies', data)
 }

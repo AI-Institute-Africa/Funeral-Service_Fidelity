@@ -6,8 +6,8 @@ import { estimateTotal, SERVICE_TYPES, TOWNS } from './pricing'
 const plan = (id: string) => plans.find((p) => p.id === id)!
 
 describe('estimateTotal', () => {
-  it('adds the town surcharge to the plan price for a plain burial', () => {
-    expect(estimateTotal(plan('essential'), 'Harare', 'Traditional burial')).toBe(4200 + 1200)
+  it('adds the town surcharge to the plan price for burial', () => {
+    expect(estimateTotal(plan('essential'), 'Harare', 'Burial')).toBe(4200 + 1200)
   })
 
   it('adds the service surcharge on top', () => {

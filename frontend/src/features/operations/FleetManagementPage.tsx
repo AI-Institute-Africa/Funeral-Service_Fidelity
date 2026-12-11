@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Icon } from '@/components/ui/Icon'
 import { Section } from '@/components/ui/Section'
 import { paths } from '@/config/routes'
+import RiftsWorkflowLinks from './RiftsWorkflowLinks'
 import {
   addAssetMaintenance,
   createFuneralAsset,
@@ -169,6 +170,7 @@ function FleetManagementPage() {
           </div>
         </header>
 
+        <RiftsWorkflowLinks />
         {error && <p className="cases__error" role="alert">{error}</p>}
         {notice && <p className="cases__notice" role="status">{notice}</p>}
 

@@ -1,4 +1,20 @@
 export type CaseType = 'policy-covered' | 'cash-walk-in'
+export type CaseActionTab = 'checklist' | 'documents' | 'finance' | 'forms' | 'timeline' | 'transport'
+
+export function getCaseStageActionTab(label: string, type: CaseType): CaseActionTab {
+  const stage = label.toLowerCase()
+
+  if (stage.includes('showroom quotation')) return type === 'cash-walk-in' ? 'finance' : 'forms'
+  if (stage.includes('intake') || stage.includes('eligibility')) return type === 'policy-covered' ? 'forms' : 'finance'
+  if (stage.includes('showroom') || stage.includes('quotation') || stage.includes('payment') || stage.includes('settlement') || stage.includes('reconciliation')) return type === 'cash-walk-in' ? 'finance' : 'forms'
+  if (stage.includes('police clearance') || stage.includes('burial order') || stage.includes('death certificate') || stage.includes('post-mortem')) return 'documents'
+  if (stage.includes('claim') || stage.includes('form') || stage.includes('identification') || stage.includes('sign-off') || stage.includes('feedback') || stage.includes('client checklist') || stage.includes('vehicle security checklist')) return 'forms'
+  if (stage.includes('body removal') || stage.includes('collection') || stage.includes('mortuary') || stage.includes('transport')) return 'transport'
+  if (stage.includes('requisition') || stage.includes('equipment')) return 'checklist'
+
+  return 'timeline'
+}
+
 export type CaseStatus =
   | 'new'
   | 'intake'
@@ -50,6 +66,7 @@ export type QuoteStatus =
   | 'adjustment-pending'
   | 'reconciled'
 export type TransportStatus = 'planned' | 'assigned' | 'in-progress' | 'completed' | 'cancelled'
+export type IntakeChannel = 'web' | 'ai-chat' | 'whatsapp' | 'sms' | 'call' | 'walk-in' | 'online' | 'staff'
 
 export type Money = { amount: number; currency: string }
 
@@ -278,13 +295,55 @@ export type TransportMovement = {
   plannedAt?: string
   actualAt?: string
   notes: string
+  vehicleChecklist?: {
+    vehicleClean: boolean
+    fuelLevel: boolean
+    tyres: boolean
+    lights: boolean
+    casketSecured: boolean
+    itemsCounted: boolean
+    signedBy: string
+    signedAt?: string
+  }
+  itemsManifest?: string
+  securityCheck?: {
+    checkedBy: string
+    checklistCleared: boolean
+    notes: string
+    signedAt?: string
+  }
+}
+
+export type OperationalForm = {
+  id: string
+  type: 'death-claim' | 'quotation' | 'body-removal' | 'body-identification' | 'sign-off' | 'service' | 'vehicle-checklist' | 'client-feedback'
+  status: 'not-started' | 'draft' | 'completed' | 'signed'
+  data: Record<string, string | boolean>
+  createdAt: string
+  updatedAt: string
+  signedBy?: string
+  signedAt?: string
 }
 
 export type CaseQuote = {
   id: string
+  requestId?: string
   reference: string
   status: QuoteStatus
-  lines: { id: string; description: string; checklistItemId?: string; amount: number }[]
+  documentType?: 'quotation' | 'invoice'
+  invoiceReference?: string
+  issuedAt?: string
+  invoicedAt?: string
+  lines: {
+    id: string
+    description: string
+    checklistItemId?: string
+    catalogueItemId?: string
+    quantity?: number
+    unit?: string
+    unitPrice?: number
+    amount: number
+  }[]
   currency: string
   createdAt: string
   acceptedAt?: string
@@ -340,12 +399,13 @@ export type FuneralCase = {
   closureReason?: string
   status: CaseStatus
   policyReference?: string
-  intakeChannel?: 'online' | 'staff'
+  intakeChannel?: IntakeChannel
   postMortem: 'pending' | 'required' | 'not-required' | 'completed'
   stages: CaseStage[]
   checklist: ChecklistItem[]
   documents: CaseDocument[]
   movements: TransportMovement[]
+  operationalForms?: OperationalForm[]
   quotes: CaseQuote[]
   payments: CasePayment[]
   contributions: Contribution[]
@@ -360,6 +420,9 @@ export type CatalogueItem = {
   name: string
   category: string
   description: string
+  unit?: string
+  price?: number
+  currency?: string
   active: boolean
   createdAt: string
 }
@@ -508,13 +571,19 @@ export const STAGE_TEMPLATES = [
   'Claim and service forms completed',
   'Case intake and eligibility / payment path',
   'Body removal / collection coordination',
-  'Transport to mortuary / overnight facility',
+  'Mortuary admission / body log',
+  'Clothes and requisition preparation',
+  'Mortuary log-out',
   'Post-mortem decision and outcome',
   'Burial order and police clearance',
+  'Chapel / body identification',
   'Burial setup and equipment readiness',
   'Burial-day transport to gravesite',
+  'Vehicle security checklist',
   'Burial / service underway',
   'Burial completed',
+  'Client checklist / report returned',
+  'Client feedback',
   'Final settlement / reconciliation',
   'Case closed',
 ]
@@ -571,9 +640,6 @@ export const STAFF_DIRECTORY: Record<string, { name: string; role: string; phone
 }
 
 export const DEFAULT_STAGE_STAFF: string[] = [
-  'Nomsa Ndlovu',
-  'Tariro Chikwanha',
-  'Nomsa Ndlovu',
   'Farai Gumbo',
   'Nomsa Ndlovu',
   'Farai Gumbo',

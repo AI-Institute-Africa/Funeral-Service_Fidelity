@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { env } from '../config/env'
 import { prisma } from '../lib/prisma'
 import { createSmsProvider } from '../alerts/providers/sms'
 import {
@@ -7,6 +8,8 @@ import {
   sendWhatsAppAlert,
   type WhatsAppAlertKind,
 } from './whatsappGateway'
+
+const frontendOrigin = env.frontendOrigin.replace(/\/+$/, '')
 
 export interface StaffContact {
   id: string
@@ -176,11 +179,11 @@ export async function dispatchWorkflowNotifications(input: MultiChannelDispatchI
         `Family Contact: *${input.customer?.name || 'Customer'}* (${input.customer?.phone || 'N/A'})`,
         input.notes ? `Instructions: “${input.notes}”` : '',
         '',
-        '👉 Open case in Operations Portal: http://localhost:3000/provider-portal/operations?section=cases',
+        `👉 Open case in Operations Portal: ${frontendOrigin}/provider-portal/operations?section=cases`,
         'Helpline: +263 771 417 719 / +263 242 750 811',
       ].filter(Boolean).join('\n')
 
-      smsText = `FLA Ops Alert: You are assigned Coordinator for Case ${input.caseReference} (Late ${input.deceasedName || 'N/A'}). Family: ${input.customer?.name || 'Customer'} (${input.customer?.phone || 'N/A'}). Portal: http://localhost:3000/provider-portal/operations`
+      smsText = `FLA Ops Alert: You are assigned Coordinator for Case ${input.caseReference} (Late ${input.deceasedName || 'N/A'}). Family: ${input.customer?.name || 'Customer'} (${input.customer?.phone || 'N/A'}). Portal: ${frontendOrigin}/provider-portal/operations`
       emailBody = `Dear ${staff.name},\n\nYou have been assigned as Lead Coordinator for Funeral Case ${input.caseReference} (Late ${input.deceasedName || 'N/A'}).\n\nFamily Representative: ${input.customer?.name || 'Customer'} (${input.customer?.phone || 'N/A'})\nInstructions: ${input.notes || 'Coordinate intake, body collection, and burial schedule.'}\n\nPlease log in to the Operations Portal to begin managing milestones.\n\nFidelity Life Assurance Operations Desk`
     } else if (input.event === 'task_assigned') {
       const taskTitle = input.task?.name || 'Assigned Task'
@@ -201,10 +204,10 @@ export async function dispatchWorkflowNotifications(input: MultiChannelDispatchI
         `Late: *${input.deceasedName || 'N/A'}*`,
         stepsBlock,
         '',
-        '👉 Update logbook & status in Operations Portal: http://localhost:3000/provider-portal/operations?section=cases',
+        `👉 Update logbook & status in Operations Portal: ${frontendOrigin}/provider-portal/operations?section=cases`,
       ].filter(Boolean).join('\n')
 
-      smsText = `FLA Task Alert: You are assigned '${taskTitle}' for Case ${input.caseReference} (Late ${input.deceasedName || 'N/A'}). Update logbook in portal: http://localhost:3000/provider-portal/operations`
+      smsText = `FLA Task Alert: You are assigned '${taskTitle}' for Case ${input.caseReference} (Late ${input.deceasedName || 'N/A'}). Update logbook in portal: ${frontendOrigin}/provider-portal/operations`
       emailBody = `Dear ${staff.name},\n\nYou have been assigned the following task on Case ${input.caseReference} (Late ${input.deceasedName || 'N/A'}):\n\nTask: ${taskTitle}\nCategory: ${input.task?.category || 'General'}\nNotes: ${input.task?.notes || 'Please complete according to schedule.'}${stepsBlock ? `\n${stepsBlock}` : ''}\n\nFidelity Life Assurance Operations Desk`
 
       // Simultaneously broadcast task assignment to the case's WhatsApp group

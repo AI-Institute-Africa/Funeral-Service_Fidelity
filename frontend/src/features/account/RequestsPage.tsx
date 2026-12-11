@@ -19,11 +19,12 @@ export default function RequestsPage() {
   const [formOpen, setFormOpen] = useState(requested !== null)
   const [liveNotice, setLiveNotice] = useState<string | null>(null)
   const requestsQuery = useRequests()
+  const { refetch } = requestsQuery
   const prevSnapshot = useRef<Map<string, { status: RequestStatus; historyLen: number }> | null>(null)
 
   useEffect(() => {
     const refresh = () => {
-      void requestsQuery.refetch()
+      void refetch()
     }
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'fidelity.mock.requestStore') refresh()
@@ -34,7 +35,7 @@ export default function RequestsPage() {
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('fidelity:requests-updated', refresh)
     }
-  }, [requestsQuery.refetch])
+  }, [refetch])
 
   useEffect(() => {
     const items = requestsQuery.data

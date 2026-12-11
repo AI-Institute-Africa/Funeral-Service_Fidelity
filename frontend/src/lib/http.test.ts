@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, getErrorMessage, isRetryable } from './api-error'
-import { get, post } from './http'
+import { get, onUnauthorized, post } from './http'
 
 const json = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, ...init })
@@ -55,6 +55,52 @@ describe('http', () => {
 
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 422, code: 'validation_failed', message: 'Bad town', details: { field: 'town' } })
+  })
+
+  it.each(['otp_invalid', 'mfa_invalid', 'challenge_invalid'])(
+    'does not clear the session when an authentication code is rejected (%s)',
+    async (code) => {
+      fetchMock.mockResolvedValue(json({ code, message: 'The code is incorrect.' }, { status: 401 }))
+      const clearSession = vi.fn()
+      const unsubscribe = onUnauthorized(clearSession)
+
+      try {
+        await expect(post('/auth/signin', { phone: '+263771234567', code: '000000' }))
+          .rejects.toMatchObject({ status: 401, code })
+        expect(clearSession).not.toHaveBeenCalled()
+      } finally {
+        unsubscribe()
+      }
+    },
+  )
+
+  it('still clears the session for a current, unauthenticated request', async () => {
+    fetchMock.mockResolvedValue(json({ code: 'unauthenticated', message: 'Sign in to continue.' }, { status: 401 }))
+    const clearSession = vi.fn()
+    const unsubscribe = onUnauthorized(clearSession)
+
+    try {
+      await expect(get('/account')).rejects.toMatchObject({ status: 401, code: 'unauthenticated' })
+      expect(clearSession).toHaveBeenCalledOnce()
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('does not clear the session for a cancelled stale 401 response', async () => {
+    fetchMock.mockResolvedValue(json({ code: 'unauthenticated', message: 'Sign in to continue.' }, { status: 401 }))
+    const clearSession = vi.fn()
+    const unsubscribe = onUnauthorized(clearSession)
+    const controller = new AbortController()
+
+    try {
+      const pending = get('/me', { signal: controller.signal }).catch((error) => error)
+      controller.abort()
+      await pending
+      expect(clearSession).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('falls back to a status-based code when the error body is not JSON', async () => {

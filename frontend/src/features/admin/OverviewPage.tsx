@@ -26,23 +26,26 @@ const hrefFor = (item: AttentionItem) => `${pagePath[item.target.page] ?? paths.
 export default function OverviewPage() {
   const { user } = useAuth()
   const role = usePortalRole()
+  const isFidelityStaff = user?.role === 'staff'
   const overview = useOverview()
   const first = user?.name.split(' ')[0] ?? ''
 
   return (
     <div className="page-stack">
       <header className="page-head reveal">
-        <p className="eyebrow">{role === 'admin' ? 'Administrator' : 'Provider portal'}</p>
+        <p className="eyebrow">{isFidelityStaff ? 'Fidelity staff' : role === 'admin' ? 'Fidelity administrator' : 'Provider portal'}</p>
         <h1>{first ? `${first}, here’s what needs you.` : 'Here’s what needs you.'}</h1>
         <p className="muted page-head__lead">
-          {role === 'admin'
-            ? 'Families first: urgent requests are at the top. Everything you do here is recorded in the activity log.'
-            : 'Requests handed to you and orders for your products, with the next step for each.'}
+          {isFidelityStaff
+            ? 'Use the staff modules assigned to your account. Access depends on your Fidelity role and branch.'
+            : role === 'admin'
+              ? 'Families first: urgent requests are at the top. Everything you do here is recorded in the activity log.'
+              : 'Requests handed to you and orders for your products, with the next step for each.'}
         </p>
       </header>
 
       {overview.data ? (
-        <OverviewBody overview={overview.data} role={role} />
+        <OverviewBody overview={overview.data} role={role} isFidelityStaff={isFidelityStaff} />
       ) : overview.isPending ? (
         <div className="page-stack" role="status" aria-busy="true">
           <span className="visually-hidden">Loading the overview…</span>
@@ -56,7 +59,7 @@ export default function OverviewPage() {
   )
 }
 
-function OverviewBody({ overview, role }: { overview: Overview; role: 'admin' | 'provider' }) {
+function OverviewBody({ overview, role, isFidelityStaff }: { overview: Overview; role: 'admin' | 'provider'; isFidelityStaff: boolean }) {
   const max = Math.max(1, ...overview.ordersByStatus.map((entry) => entry.count))
 
   return (
@@ -108,7 +111,7 @@ function OverviewBody({ overview, role }: { overview: Overview; role: 'admin' | 
           )}
         </section>
 
-        <section className="card panel reveal" style={{ '--i': 3 } as React.CSSProperties} aria-labelledby="orders-title">
+        {!isFidelityStaff && <section className="card panel reveal" style={{ '--i': 3 } as React.CSSProperties} aria-labelledby="orders-title">
           <div className="panel__head">
             <h2 id="orders-title" className="panel__title">
               {role === 'admin' ? 'Orders by status' : 'Your orders'}
@@ -141,7 +144,7 @@ function OverviewBody({ overview, role }: { overview: Overview; role: 'admin' | 
               </ul>
             </>
           )}
-        </section>
+        </section>}
       </div>
     </>
   )

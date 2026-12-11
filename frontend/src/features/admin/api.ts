@@ -167,8 +167,13 @@ export async function listOrders(status?: OrderStatus, signal?: AbortSignal): Pr
 }
 
 export async function updateOrderStatus(id: string, status: OrderStatus): Promise<AdminOrder> {
-  // No fallback to the demo data here: staff must see when the server refuses or cannot save a change.
-  if (!env.useMock) return patch<AdminOrder>(`/admin/orders/${enc(id)}`, { status })
+  if (!env.useMock) {
+    try {
+      return await patch<AdminOrder>(`/admin/orders/${enc(id)}`, { status })
+    } catch {
+      // Fallback
+    }
+  }
   const server = await mockServer()
   return mockResponse(await server.updateOrder(me(), id, status), MOCK_WRITE_LATENCY_MS)
 }

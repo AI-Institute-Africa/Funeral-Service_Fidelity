@@ -1,6 +1,7 @@
 import type { IconName } from '@/components/ui/Icon'
 import type { Access, AccessAction, AccessModule } from '@/features/auth/access'
 import { can } from '@/features/auth/access'
+import { env } from '@/lib/env'
 import { anchor, paths } from './routes'
 
 export type NavLink = {
@@ -31,12 +32,18 @@ export const contact = {
 export const primaryNav: NavLink[] = [
   { label: 'Services', to: anchor('services') },
   { label: 'Funeral Plans', to: anchor('plans') },
+  { label: 'Get a quote', to: anchor('quote-form') },
+  { label: 'AI chat', to: paths.assistant },
+  ...(env.whatsappBusinessNumber ? [{
+    label: 'WhatsApp chat',
+    to: `https://wa.me/${env.whatsappBusinessNumber}?text=${encodeURIComponent('Hello Fidelity Life, I need funeral services support.')}`,
+  }] : []),
   { label: 'Digital Services', to: paths.digitalServices },
   { label: 'Marketplace', to: paths.marketplace },
   { label: 'Memorials', to: anchor('memorials') },
 ]
 
-export type AccountNavItem = NavLink & { icon: IconName; end?: boolean }
+export type AccountNavItem = NavLink & { icon: IconName; end?: boolean; activeSection?: OperationsSection }
 export type AccountNavGroup = {
   label: string
   icon: IconName
@@ -104,39 +111,44 @@ const sectionPermission: Record<OperationsSection, [AccessModule, ...AccessActio
 /** Who sees "My tasks", used by both the link and the route. 'own' covers drivers, who only have their own work. */
 export const myTasksPermission: { module: AccessModule; actions: AccessAction[] } = { module: 'cases', actions: ['view', 'limited', 'own'] }
 
-/** True when the overview would be refused but the person has tasks of their own, which is the case for drivers. */
-export function landsOnMyTasks(access: Access): boolean {
-  return !can(access, 'cases', 'view', 'limited', 'dashboard') && can(access, myTasksPermission.module, ...myTasksPermission.actions)
-}
-
 /**
  * The portal's navigation: what each kind of staff member gets. When `access` is given, links the person's
  * roles do not allow are left out (a stores clerk never sees Customers or Messaging).
  */
-export function portalNav(role: 'admin' | 'provider', currentSection?: OperationsSection, access?: Access): Array<AccountNavItem | AccountNavGroup> {
+export function portalNav(role: 'admin' | 'staff' | 'provider', currentSection?: OperationsSection, access?: Access): Array<AccountNavItem | AccountNavGroup> {
   const allow = (module: AccessModule, ...actions: AccessAction[]) => !access || can(access, module, ...actions)
   const common: AccountNavItem[] = [
-    ...(role === 'admin' && access && landsOnMyTasks(access) ? [] : [{ label: 'Overview', to: paths.provider, icon: 'home', end: true } as AccountNavItem]),
-    ...(role === 'provider' || allow('cases', 'view', 'limited') ? [{ label: role === 'admin' ? 'Requests' : 'Assignments', to: paths.portalRequests, icon: 'chat' } as AccountNavItem] : []),
-    ...(role === 'provider' || allow('finance', 'view') ? [{ label: 'Orders', to: paths.portalOrders, icon: 'bag' } as AccountNavItem] : []),
+    { label: 'Overview', to: paths.provider, icon: 'home', end: true },
+    ...(role === 'provider'
+      ? [{ label: 'Assignments', to: paths.portalRequests, icon: 'chat' } as AccountNavItem]
+      : role === 'admin'
+        ? (allow('cases', 'view', 'limited') ? [{ label: 'Requests', to: paths.portalRequests, icon: 'chat' } as AccountNavItem] : [])
+        : (allow('cases', 'view', 'limited') ? [{ label: 'Funeral cases', to: operationsPath('cases'), icon: 'archive' } as AccountNavItem] : [])),
+    ...(role === 'provider' || (role === 'admin' && allow('finance', 'view')) ? [{ label: 'Orders', to: paths.portalOrders, icon: 'bag' } as AccountNavItem] : []),
   ]
   if (role === 'provider') return common
-  const sections = (Object.keys(operationsSections) as OperationsSection[]).filter((section) => allow(...sectionPermission[section]))
+  const sections = (Object.keys(operationsSections) as OperationsSection[]).filter(
+    (section) => section !== 'finance' && allow(...sectionPermission[section]),
+  )
   const maybe = (show: boolean, item: AccountNavItem): AccountNavItem[] => (show ? [item] : [])
   return [
     ...common,
+    ...maybe(allow('finance', 'view'), { label: 'Chema Wallet', to: paths.accountChemaWallet, icon: 'wallet' }),
     ...(sections.length === 0 ? [] : [{
       label: 'Funeral operations',
       icon: 'archive',
       items: sections.map((section) => ({ ...operationsSections[section], to: operationsPath(section) })),
-      currentTo: currentSection && operationsPath(currentSection),
+      currentTo: currentSection && sections.includes(currentSection) ? operationsPath(currentSection) : undefined,
     } as AccountNavGroup]),
+    ...maybe(
+      allow('finance', 'view') && allow('cases', 'view', 'limited', 'dashboard'),
+      { label: 'Quotations & payments', to: operationsPath('finance'), icon: 'file', activeSection: 'finance' },
+    ),
     ...maybe(allow('cases', 'view'), { label: 'Funeral coordinator', to: paths.portalFuneralCases, icon: 'shield' }),
     ...maybe(allow('admin', 'view'), { label: 'Staff accounts', to: paths.portalStaff, icon: 'users' }),
     ...maybe(allow(myTasksPermission.module, ...myTasksPermission.actions), { label: 'My tasks', to: paths.portalTasks, icon: 'clock' }),
     ...maybe(allow('fleet', 'view', 'limited'), { label: 'Fleet management', to: paths.portalFleet, icon: 'truck' }),
     ...maybe(allow('fleet', 'view', 'limited'), { label: 'Assets & inventory', to: paths.portalAssetsInventory, icon: 'archive' }),
-    ...maybe(allow('cases', 'view', 'edit'), { label: 'Chema Wallet admin', to: paths.accountChemaWallet, icon: 'shield' }),
     ...maybe(allow('contacts', 'edit'), { label: 'Policy import', to: paths.portalPolicyImport, icon: 'download' }),
     ...maybe(allow('cases', 'view', 'limited'), { label: 'Activity', to: paths.portalActivity, icon: 'clock' }),
     ...maybe(allow('admin', 'edit'), { label: 'Messaging', to: paths.portalMessaging, icon: 'chat' }),

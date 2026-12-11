@@ -5,6 +5,7 @@ import { QueryState } from '@/components/ui/QueryState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { contributePath, paths } from '@/config/routes'
 import { chemaStore } from '@/features/chema-wallet/store'
+import { visibleWalletCases } from '@/features/chema-wallet/data'
 import { useAuth } from '@/features/auth'
 import { OrdersSummaryCard } from '@/features/marketplace'
 import { MemorialsSummaryCard } from '@/features/memorials'
@@ -32,7 +33,7 @@ export default function DashboardPage() {
   const firstName = user?.name.split(' ')[0] ?? ''
   const [shareOpen, setShareOpen] = useState(false)
   const [copiedChema, setCopiedChema] = useState(false)
-  const chemaCases = chemaStore.getState().cases
+  const chemaCases = visibleWalletCases(chemaStore.getState().cases, user?.id, user?.role === 'admin')
   const activeChema = chemaCases.find((entry) => entry.activated && entry.contributionToken) ?? chemaCases.find((entry) => Boolean(entry.contributionToken))
   const chemaShareUrl = activeChema?.contributionToken ? `${window.location.origin}${contributePath(activeChema.contributionToken)}` : ''
 
@@ -64,7 +65,7 @@ export default function DashboardPage() {
           ) : (
             <Link className="btn btn--outline" to={paths.accountChemaWallet}>
               <Icon name="wallet" size={18} />
-              Share Chema link
+              Open Chema Wallet
             </Link>
           )}
         </div>
@@ -188,7 +189,7 @@ export default function DashboardPage() {
 
         <div className="dashboard__side">
           <div className="reveal" style={{ '--i': 3 } as React.CSSProperties}>
-            <ChemaWalletAccountCard />
+            <ChemaWalletAccountCard userId={user?.id} isFidelityAdmin={user?.role === 'admin'} />
           </div>
           <div className="reveal" style={{ '--i': 4 } as React.CSSProperties}>
             <ReferAndEarnCard />

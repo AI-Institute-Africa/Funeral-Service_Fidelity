@@ -34,6 +34,16 @@ export const demoPersonas: DemoPersona[] = [
     blurb: 'Triages requests, assigns providers and sees everything.',
   },
   {
+    user: { id: 'u-kuwenyi-admin', name: 'Takudzwa Kuwenyi', phone: '+263771417719', role: 'admin', language: 'en' },
+    title: 'Administrator',
+    blurb: 'Demo administrator account for staff portal access.',
+  },
+  {
+    user: { id: 'u-fidelity-staff', name: 'Tendai Muchengeti', phone: '+263775000001', role: 'staff', language: 'en' },
+    title: 'Fidelity staff',
+    blurb: 'Funeral operations access limited by assigned staff roles.',
+  },
+  {
     user: {
       id: 'u-dube',
       name: 'Chipo Dube',
@@ -67,6 +77,7 @@ export const extraDemoUsers: User[] = [
   { id: 'u-ndlovu', name: 'Thabo Ndlovu', phone: '+263774100004', role: 'customer', language: 'nd' },
   { id: 'u-phiri', name: 'Tendai Phiri', phone: '+263774100005', role: 'customer', language: 'en' },
   { id: 'u-khumalo', name: 'Lindiwe Khumalo', phone: '+263774100006', email: 'lindiwe.k@example.com', role: 'customer', language: 'en' },
+  { id: 'u-nyathi-wallet-holder', name: 'Rudo Nyathi', phone: '+263774100007', role: 'customer', language: 'en' },
 ]
 
 export const demoUsers: User[] = [...demoPersonas.map((persona) => persona.user), ...extraDemoUsers]

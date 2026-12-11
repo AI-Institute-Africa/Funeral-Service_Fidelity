@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Callout } from '@/components/ui/Callout'
 import { formatPhone } from '@/features/auth'
+import { DEMO_OTP } from '@/features/auth/demo'
+import { env } from '@/lib/env'
 import { getErrorMessage } from '@/lib/api-error'
 import { OtpInput } from './OtpInput'
 
@@ -91,9 +93,15 @@ export function OtpVerify({ phone, onSubmit, onResend, onBack, isSubmitting, err
   return (
     <div className="auth-step">
       <h1 className="auth-step__title">Enter your code</h1>
-      <p className="muted">
-        We sent a 6-digit code via WhatsApp &amp; SMS to <strong>{formatPhone(phone)}</strong>. If received on this device, it will auto-fill.
-      </p>
+      {env.useMock ? (
+        <Callout tone="info" role="status">
+          Demo mode: no SMS or WhatsApp message is sent. Use code <strong>{DEMO_OTP}</strong> for <strong>{formatPhone(phone)}</strong>.
+        </Callout>
+      ) : (
+        <p className="muted">
+          We sent a 6-digit code via WhatsApp &amp; SMS to <strong>{formatPhone(phone)}</strong>. If received on this device, it will auto-fill.
+        </p>
+      )}
 
       <OtpInput value={code} onChange={setCode} onComplete={onSubmit} disabled={isSubmitting} invalid={Boolean(error)} />
 

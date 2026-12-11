@@ -1,3 +1,4 @@
+import RiftsWorkflowLinks from './RiftsWorkflowLinks'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Section } from '@/components/ui/Section'
 import {
@@ -260,6 +261,7 @@ function AssetInventoryPage() {
           <h1>Assets &amp; inventory</h1>
           <p className="muted page-head__lead">Register acquisitions, clear assets for operational use, track custody and maintenance, reconcile receipts, and keep a complete issue and stock-movement ledger.</p>
         </header>
+        <RiftsWorkflowLinks />
         {error && <p className="cases__error" role="alert">{error}</p>}
         {notice && <p className="cases__notice" role="status">{notice}</p>}
 

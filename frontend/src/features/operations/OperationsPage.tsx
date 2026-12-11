@@ -2,14 +2,15 @@ import { RevealPhone } from '@/features/admin/RevealPhone'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BarChart, DonutChart, LineChart } from '@/components/ui/DashboardCharts'
 import { StatusChip } from '@/components/ui/StatusChip'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { paths } from '@/config/routes'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { readOperationsSection, type OperationsSection } from '@/config/site'
 import { ApiError, getErrorMessage } from '@/lib/api-error'
 import { env } from '@/lib/env'
 import {
   fetchOperationsState,
   createOperationsCase,
+  createOperationsInvoice,
+  createOperationsQuote,
   updateOperationsCase,
   createOperationsPolicy,
   updateOperationsPolicy,
@@ -18,6 +19,7 @@ import {
   deleteExhumationCase,
   sendOperationsWhatsAppNotification,
   saveTokenCharge,
+  updateOperationsQuoteStatus,
   createAuditEntry,
   type CaseEditRequest,
 } from './operations-api'
@@ -41,6 +43,7 @@ import {
   createCaseStages,
   createDefaultTaskSteps,
   formatMoney,
+  getCaseStageActionTab,
   getCaseStagesForType,
   makeReference,
   nextContributionStatuses,
@@ -72,11 +75,12 @@ import {
   type TransportMovement,
   type TransportStatus,
 } from './data'
+import { OfficialFormsWorkspace } from './OfficialFormsWorkspace'
 import { createInitialOperationsState, loadOperationsState, OPERATIONS_STORAGE_KEY, saveOperationsState } from './store'
 import '../admin/portal.css'
 import './operations.css'
 
-type CaseTab = 'overview' | 'checklist' | 'timeline' | 'documents' | 'transport' | 'finance' | 'wallet' | 'activity' | 'whatsapp' | 'feedback'
+type CaseTab = 'overview' | 'checklist' | 'timeline' | 'documents' | 'forms' | 'transport' | 'finance' | 'wallet' | 'activity' | 'whatsapp' | 'feedback'
 type CaseFilter = {
   type: CaseType | 'all'
   status: CaseStatus | 'all'
@@ -275,8 +279,27 @@ function OperationsPage() {
                   verifiedBy: '',
                   notes: fc.documents?.find((d) => d.type === 'POLICE_CLEARANCE')?.fileName || 'Awaiting client upload',
                 },
+                ...[
+                  ...(fc.caseType === 'POLICY_COVERED' ? ['Death claim form'] : []),
+                  'Quotation / estimate form',
+                  'Body removal form',
+                  'Body identification form',
+                  'Sign-off form',
+                  'Service form',
+                  'Vehicle checklist',
+                  'Security / items handover',
+                  'Client feedback / checklist',
+                ].map((documentType, index) => ({
+                  id: `doc-${fc.id}-workflow-${index}`,
+                  type: documentType,
+                  status: 'missing' as DocumentStatus,
+                  receivedBy: '',
+                  verifiedBy: '',
+                  notes: 'Required operational form',
+                })),
               ],
               movements: [],
+              operationalForms: [],
               quotes: [],
               payments: [],
               contributions: [],
@@ -377,6 +400,140 @@ function OperationsPage() {
     } })
   }
 
+  const createQuoteRecord = async (
+    caseId: string,
+    input: { requestId: string; lines: Array<{ catalogueItemId: string; quantity: number }>; notes: string },
+  ): Promise<CaseQuote> => {
+    const current = stateRef.current.cases.find((item) => item.id === caseId)
+    if (!current) throw new Error('The funeral case is no longer available. Reload the case list.')
+
+    let quote: CaseQuote
+    let updatedAt: string
+    if (env.useMock) {
+      const selectedItems = input.lines.map(({ catalogueItemId }) => stateRef.current.catalogue.find((entry) => entry.id === catalogueItemId))
+      if (selectedItems.some((item) => !item?.active || item.price === undefined)) {
+        throw new Error('Choose active catalogue items with approved prices.')
+      }
+      const currencies = new Set(selectedItems.map((item) => item!.currency ?? 'USD'))
+      if (currencies.size !== 1) throw new Error('A quotation must use items priced in a single currency.')
+      const lines = input.lines.map(({ catalogueItemId, quantity }) => {
+        const catalogueItem = selectedItems.find((item) => item?.id === catalogueItemId)!
+        const unitPrice = catalogueItem.price!
+        return {
+          id: newId('line'),
+          catalogueItemId,
+          description: catalogueItem.name,
+          quantity,
+          unit: catalogueItem.unit ?? 'unit',
+          unitPrice,
+          amount: Math.round((unitPrice * quantity + Number.EPSILON) * 100) / 100,
+        }
+      })
+      quote = {
+        id: newId('quote'),
+        requestId: input.requestId,
+        reference: makeReference('QUOTE', current.quotes.map((entry) => entry.reference)),
+        status: 'draft',
+        documentType: 'quotation',
+        lines,
+        currency: [...currencies][0],
+        createdAt: nowIso(),
+        notes: input.notes,
+      }
+      updatedAt = nowIso()
+    } else {
+      const result = await createOperationsQuote(caseId, input)
+      quote = result.quote
+      updatedAt = result.updatedAt
+    }
+
+    const next = {
+      ...stateRef.current,
+      cases: stateRef.current.cases.map((item) =>
+        item.id === caseId
+          ? {
+              ...item,
+              quotes: item.quotes.some((entry) => entry.id === quote.id)
+                ? item.quotes.map((entry) => entry.id === quote.id ? quote : entry)
+                : [...item.quotes, quote],
+              updatedAt,
+            }
+          : item,
+      ),
+    }
+    const updated = audit(next, actor, 'Created quotation', current.reference, `${quote.reference} created for ${formatMoney(quoteTotal(quote), quote.currency)}.`)
+    if (env.useMock) saveOperationsState(updated)
+    stateRef.current = updated
+    setState(updated)
+    return quote
+  }
+
+  const saveQuoteUpdate = (caseId: string, quote: CaseQuote, updatedAt: string, action: string, summary: string) => {
+    const current = stateRef.current.cases.find((item) => item.id === caseId)
+    if (!current) throw new Error('The funeral case is no longer available. Reload the case list.')
+    const next = {
+      ...stateRef.current,
+      cases: stateRef.current.cases.map((item) => item.id === caseId
+        ? { ...item, quotes: item.quotes.map((entry) => entry.id === quote.id ? quote : entry), updatedAt }
+        : item),
+    }
+    const updated = audit(next, actor, action, current.reference, summary)
+    if (env.useMock) saveOperationsState(updated)
+    stateRef.current = updated
+    setState(updated)
+    return quote
+  }
+
+  const updateQuoteStatusRecord = async (caseId: string, quoteId: string, status: QuoteStatus) => {
+    const current = stateRef.current.cases.find((item) => item.id === caseId)
+    const quote = current?.quotes.find((entry) => entry.id === quoteId)
+    if (!current || !quote) throw new Error('The quotation is no longer available. Reload the case and try again.')
+    const saved = env.useMock
+      ? {
+          quote: {
+            ...quote,
+            status,
+            ...(status === 'issued' ? { issuedAt: nowIso() } : {}),
+            ...(status === 'accepted' ? { acceptedAt: nowIso() } : {}),
+          },
+          updatedAt: nowIso(),
+        }
+      : await updateOperationsQuoteStatus(caseId, quoteId, status)
+    return saveQuoteUpdate(caseId, saved.quote, saved.updatedAt, 'Updated quotation status', `${quote.reference} set to ${status}.`)
+  }
+
+  const createInvoiceRecord = async (caseId: string, quoteId: string) => {
+    const current = stateRef.current.cases.find((item) => item.id === caseId)
+    const quote = current?.quotes.find((entry) => entry.id === quoteId)
+    if (!current || !quote) throw new Error('The quotation is no longer available. Reload the case and try again.')
+    const saved = env.useMock
+      ? {
+          quote: {
+            ...quote,
+            documentType: 'invoice' as const,
+            invoiceReference: makeReference('INV', current.quotes.map((entry) => entry.invoiceReference ?? '')),
+            invoicedAt: nowIso(),
+          },
+          updatedAt: nowIso(),
+        }
+      : await createOperationsInvoice(caseId, quoteId)
+    return saveQuoteUpdate(caseId, saved.quote, saved.updatedAt, 'Issued invoice', `${saved.quote.invoiceReference} created from ${quote.reference}.`)
+  }
+
+  const persistCatalogueItem = async (item: CatalogueItem, action: 'create' | 'update') => {
+    const saved = env.useMock ? item : await saveCatalogueItem(item)
+    const currentItem = stateRef.current.catalogue.find((entry) => entry.id === saved.id)
+    const nextCatalogue = action === 'create' && !currentItem
+      ? [saved, ...stateRef.current.catalogue]
+      : stateRef.current.catalogue.map((entry) => entry.id === saved.id ? saved : entry)
+    commit(
+      (current) => ({ ...current, catalogue: nextCatalogue }),
+      action === 'create' ? 'Added catalogue item' : 'Updated catalogue item',
+      saved.name,
+      `${saved.name} ${saved.price === undefined ? 'has no approved price' : `is priced at ${formatMoney(saved.price, saved.currency ?? 'USD')} per ${saved.unit ?? 'unit'}`}.`,
+    )
+  }
+
   const changePolicy = (id: string, action: string, summary: string, update: (item: PolicyApplication) => PolicyApplication) => {
     const currentPolicy = stateRef.current.policies.find((item) => item.id === id)
     if (!currentPolicy) return
@@ -428,6 +585,7 @@ function OperationsPage() {
     const funeralAt = String(form.get('funeralAt') ?? '')
     const branch = String(form.get('branch') ?? '').trim()
     const coordinator = String(form.get('coordinator') ?? '').trim()
+    const intakeChannel = String(form.get('intakeChannel') ?? 'walk-in') as FuneralCase['intakeChannel']
     const policyReference = String(form.get('policyReference') ?? '')
     const activePolicy = state.policies.find((policy) => policy.reference === policyReference && policy.status === 'active')
     const knownPolicy = findPolicyByNumber(policyReference)
@@ -461,12 +619,23 @@ function OperationsPage() {
       priorityReason: '',
       status: 'new',
       policyReference: type === 'policy-covered' ? activePolicy?.reference ?? knownPolicy?.number : undefined,
-      intakeChannel: 'staff',
+      intakeChannel: intakeChannel ?? 'walk-in',
       postMortem: 'pending',
       stages: createCaseStages(type),
       checklist: [],
-      documents: [],
+      documents: (type === 'policy-covered'
+        ? ['Death claim form', 'Body removal form', 'Body identification form', 'Sign-off form', 'Service form', 'Vehicle checklist', 'Security / items handover', 'Client feedback / checklist']
+        : ['Quotation / estimate form', 'Body removal form', 'Body identification form', 'Sign-off form', 'Service form', 'Vehicle checklist', 'Security / items handover', 'Client feedback / checklist']
+      ).map((documentType, index) => ({
+        id: newId(`document-${index}`),
+        type: documentType,
+        status: 'missing' as DocumentStatus,
+        receivedBy: '',
+        verifiedBy: '',
+        notes: '',
+      })),
       movements: [],
+      operationalForms: [],
       quotes: [],
       payments: [],
       contributions: [],
@@ -656,6 +825,9 @@ function OperationsPage() {
             state={state}
             staffOptions={staffOptions}
             actor={actor}
+            createQuote={createQuoteRecord}
+            updateQuoteStatus={updateQuoteStatusRecord}
+            createInvoice={createInvoiceRecord}
             onBack={() => openCases()}
             initialTab={caseNavigation.tab}
             changeCase={changeCase}
@@ -755,25 +927,20 @@ function OperationsPage() {
       {section === 'catalogue' && (
         <CatalogueWorkspace
           items={state.catalogue}
-          onCreate={(item) => {
-            commit((current) => ({ ...current, catalogue: [item, ...current.catalogue] }), 'Added catalogue item', item.name, 'Unpriced service/product added to the demo catalogue.')
-            void saveCatalogueItem(item).catch(() => {})
-          }}
-          onToggle={(item) => {
-            const toggled = { ...item, active: !item.active }
-            commit(
-              (current) => ({ ...current, catalogue: current.catalogue.map((entry) => entry.id === item.id ? toggled : entry) }),
-              'Updated catalogue item',
-              item.name,
-              `Catalogue item marked ${item.active ? 'inactive' : 'active'}.`,
-            )
-            void saveCatalogueItem(toggled).catch(() => {})
-          }}
+          onSave={(item) => persistCatalogueItem(item, state.catalogue.some((entry) => entry.id === item.id) ? 'update' : 'create')}
+          onToggle={(item) => persistCatalogueItem({ ...item, active: !item.active }, 'update')}
         />
       )}
 
       {section === 'wallet' && <WalletWorkspace cases={state.cases} onOpenCase={selectCase} />}
-      {section === 'finance' && <FinanceWorkspace cases={state.cases} onOpenCase={selectCase} />}
+      {section === 'finance' && (
+        <FinanceWorkspace
+          cases={state.cases}
+          onOpenCase={selectCase}
+          onOpenCases={() => openSection('cases')}
+          onOpenCatalogue={() => openSection('catalogue')}
+        />
+      )}
       {section === 'reports' && <ReportsWorkspace state={state} onExport={exportCases} onExportWallet={exportContributions} />}
       {section === 'audit' && <AuditWorkspace entries={state.audit} />}
     </div>
@@ -814,7 +981,7 @@ function Dashboard({
     if (filters.dateFrom && item.createdAt.slice(0, 10) < filters.dateFrom) return false
     if (filters.dateTo && item.createdAt.slice(0, 10) > filters.dateTo) return false
     if (filters.burialDate && item.funeralAt !== filters.burialDate) return false
-    if (filters.team && ![item.coordinator, ...getCaseStagesForType(item.stages, item.type).map((stage) => stage.assignedTo), ...item.checklist.map((task) => task.assignedTo)].some((team) => team.toLowerCase().includes(filters.team.toLowerCase()))) return false
+    if (filters.team && ![item.coordinator, ...item.stages.map((stage) => stage.assignedTo), ...item.checklist.map((task) => task.assignedTo)].some((team) => team.toLowerCase().includes(filters.team.toLowerCase()))) return false
     if (filters.priority !== 'all' && item.priority !== filters.priority) return false
     if (filters.paymentStatus !== 'all' && !item.payments.some((payment) => payment.status === filters.paymentStatus)) return false
     if (filters.walletStatus !== 'all' && !item.contributions.some((contribution) => contribution.status === filters.walletStatus)) return false
@@ -825,7 +992,7 @@ function Dashboard({
   const missingDocuments = filtered.reduce((count, item) => count + item.documents.filter((doc) => ['missing', 'received', 'under-review'].includes(doc.status)).length, 0)
   const incompleteChecklist = filtered.filter((item) => item.checklist.some((task) => !['completed', 'cancelled'].includes(task.status))).length
   const pendingContributions = filtered.reduce((count, item) => count + item.contributions.filter((entry) => ['recorded', 'pending-confirmation', 'needs-review'].includes(entry.status)).length, 0)
-  const overdueStages = filtered.reduce((count, item) => count + getCaseStagesForType(item.stages, item.type).filter((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)).length, 0)
+  const overdueStages = filtered.reduce((count, item) => count + item.stages.filter((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)).length, 0)
   const postMortemPending = filtered.filter((item) => item.postMortem === 'pending').length
   const unpaidCases = filtered.filter((item) => item.quotes.some((quote) => caseBalance(item, quote.currency) > 0)).length
   const unassignedCases = filtered.filter((item) => !item.coordinator.trim()).length
@@ -895,7 +1062,7 @@ function Dashboard({
           else onFilter({ type: filters.caseType, status: filters.status, branch: filters.branch })
         }} />
         <Metric label="Overdue stage milestones" value={overdueStages} onClick={() => {
-          const target = filtered.find((item) => getCaseStagesForType(item.stages, item.type).some((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)))
+          const target = filtered.find((item) => item.stages.some((stage) => stage.plannedAt && stage.plannedAt.slice(0, 10) < today && !['completed', 'cancelled'].includes(stage.status)))
           if (target) onOpenCase(target.id, 'timeline')
           else onFilter({ type: filters.caseType, status: filters.status, branch: filters.branch })
         }} />
@@ -1005,6 +1172,7 @@ function CaseList({
         <form className="operations__form" onSubmit={onCreate} aria-busy={saving}>
           <fieldset className="operations__form-grid operations__case-fields" disabled={saving}>
             <label className="field"><span className="field__label">Intake path</span><select className="select" name="type" required><option value="cash-walk-in">Cash funeral / walk-in</option><option value="policy-covered">Policy-covered</option></select></label>
+            <label className="field"><span className="field__label">Access channel</span><select className="select" name="intakeChannel" required><option value="walk-in">Walk-in</option><option value="web">Web</option><option value="ai-chat">AI chat</option><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option><option value="call">Call</option></select></label>
             <label className="field"><span className="field__label">Customer / contact name</span><input className="input" name="customerName" required /></label>
             <label className="field"><span className="field__label">Phone</span><input className="input" name="phone" type="tel" required /></label>
             <label className="field"><span className="field__label">Deceased name</span><input className="input" name="deceasedName" required /></label>
@@ -1048,6 +1216,9 @@ function CaseWorkspace({
   state,
   staffOptions,
   actor,
+  createQuote,
+  updateQuoteStatus,
+  createInvoice,
   onBack,
   initialTab,
   changeCase,
@@ -1058,25 +1229,35 @@ function CaseWorkspace({
   state: OperationsState
   staffOptions: StaffOption[]
   actor: string
+  createQuote: (
+    caseId: string,
+    input: { requestId: string; lines: Array<{ catalogueItemId: string; quantity: number }>; notes: string },
+  ) => Promise<CaseQuote>
+  updateQuoteStatus: (caseId: string, quoteId: string, status: QuoteStatus) => Promise<CaseQuote>
+  createInvoice: (caseId: string, quoteId: string) => Promise<CaseQuote>
   onBack: () => void
   initialTab: CaseTab
   changeCase: ChangeCase
   editLocked: boolean
   onSection: (section: OperationsSection) => void
 }) {
-  const [tab, setTab] = useState<CaseTab>(item.type === 'policy-covered' && initialTab === 'finance' ? 'overview' : initialTab)
-  const tabs: { value: CaseTab; label: string }[] = [
+  const [tab, setTab] = useState<CaseTab>(initialTab === 'finance' && item.type === 'policy-covered' ? 'forms' : initialTab)
+  const [focusStageId, setFocusStageId] = useState<string>()
+  const [focusDocumentId, setFocusDocumentId] = useState<string>()
+  const allTabs: { value: CaseTab; label: string }[] = [
     { value: 'overview', label: 'Overview' },
     { value: 'checklist', label: 'Checklist & services' },
     { value: 'timeline', label: 'Funeral timeline' },
     { value: 'documents', label: 'Documents' },
+    { value: 'forms', label: 'Official forms' },
     { value: 'transport', label: 'Transport' },
-    ...(item.type === 'cash-walk-in' ? [{ value: 'finance' as const, label: 'Quotes & payments' }] : []),
+    { value: 'finance', label: 'Quotes & payments' },
     { value: 'wallet', label: 'Chema Wallet' },
     { value: 'activity', label: 'Activity' },
     { value: 'whatsapp', label: '📲 WhatsApp alerts' },
     { value: 'feedback', label: 'Survey results' },
   ]
+  const tabs = allTabs.filter((entry) => item.type === 'cash-walk-in' || entry.value !== 'finance')
 
   return (
     <section className="page-stack">
@@ -1166,12 +1347,29 @@ function CaseWorkspace({
           {tabs.map((entry) => <button key={entry.value} type="button" role="tab" aria-selected={tab === entry.value} className={tab === entry.value ? 'is-active' : ''} onClick={() => setTab(entry.value)}>{entry.label}</button>)}
         </div>
 
-        {tab === 'overview' && <CaseOverview item={item} onTab={setTab} onSection={onSection} changeCase={changeCase} />}
+        {tab === 'overview' && <CaseOverview
+          item={item}
+          onTab={setTab}
+          onSection={onSection}
+          changeCase={changeCase}
+          onStageAction={(stage) => {
+            const destination = getCaseStageActionTab(stage.label, item.type)
+            setFocusStageId(destination === 'timeline' ? stage.id : undefined)
+            setFocusDocumentId(undefined)
+            setTab(destination)
+          }}
+          onDocumentAction={(document) => {
+            setFocusStageId(undefined)
+            setFocusDocumentId(document.id)
+            setTab('documents')
+          }}
+        />}
         {tab === 'checklist' && <ChecklistWorkspace item={item} catalogue={state.catalogue} staffOptions={staffOptions} actor={actor} changeCase={changeCase} />}
-        {tab === 'timeline' && <TimelineWorkspace item={item} staffOptions={staffOptions} actor={actor} changeCase={changeCase} />}
-        {tab === 'documents' && <DocumentsWorkspace item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'timeline' && <TimelineWorkspace item={item} staffOptions={staffOptions} actor={actor} changeCase={changeCase} focusStageId={focusStageId} />}
+        {tab === 'documents' && <DocumentsWorkspace item={item} actor={actor} changeCase={changeCase} focusDocumentId={focusDocumentId} />}
+        {tab === 'forms' && <OfficialFormsWorkspace item={item} actor={actor} changeCase={changeCase} onOpenFinance={() => setTab('finance')} />}
         {tab === 'transport' && <TransportWorkspace item={item} changeCase={changeCase} />}
-        {tab === 'finance' && <CaseFinance item={item} actor={actor} changeCase={changeCase} />}
+        {tab === 'finance' && <CaseFinance item={item} catalogue={state.catalogue} actor={actor} changeCase={changeCase} createQuote={createQuote} updateQuoteStatus={updateQuoteStatus} createInvoice={createInvoice} onOpenCatalogue={() => onSection('catalogue')} />}
         {tab === 'wallet' && <CaseWallet item={item} actor={actor} changeCase={changeCase} />}
         {tab === 'activity' && <AuditWorkspace entries={state.audit.filter((entry) => entry.entity === item.reference)} />}
         {tab === 'whatsapp' && <CaseWhatsAppTab item={item} />}
@@ -1338,17 +1536,32 @@ function CaseWhatsAppTab({ item }: { item: FuneralCase }) {
   )
 }
 
-function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCase; onTab: (tab: CaseTab) => void; onSection: (section: OperationsSection) => void; changeCase: ChangeCase }) {
+function CaseOverview({
+  item,
+  onTab,
+  onSection,
+  changeCase,
+  onStageAction,
+  onDocumentAction,
+}: {
+  item: FuneralCase
+  onTab: (tab: CaseTab) => void
+  onSection: (section: OperationsSection) => void
+  changeCase: ChangeCase
+  onStageAction: (stage: FuneralCase['stages'][number]) => void
+  onDocumentAction: (document: CaseDocument) => void
+}) {
   const completedTasks = item.checklist.filter((task) => task.status === 'completed').length
   const verifiedDocs = item.documents.filter((document) => document.status === 'verified').length
-  const openStages = getCaseStagesForType(item.stages, item.type).filter((stage) => stage.status !== 'completed' && stage.status !== 'cancelled')
+  const caseStages = getCaseStagesForType(item.stages, item.type)
+  const openStages = caseStages.filter((stage) => stage.status !== 'completed' && stage.status !== 'cancelled')
   return (
     <div className="operations__columns">
       <div className="page-stack">
         <section className="card operations__panel"><h3>Case summary</h3><dl className="operations__details">
           <div><dt>Intake path</dt><dd>{item.type === 'cash-walk-in' ? 'Cash funeral / walk-in' : 'Policy-covered'}</dd></div>
           {item.policyReference && <div><dt>Linked policy / application</dt><dd>{item.policyReference}</dd></div>}
-          {item.intakeChannel && <div><dt>Submitted by</dt><dd>{item.intakeChannel === 'online' ? 'Client online' : 'Fidelity staff'}</dd></div>}
+          {item.intakeChannel && <div><dt>Access channel</dt><dd>{item.intakeChannel === 'walk-in' || item.intakeChannel === 'staff' ? 'Walk-in / Fidelity staff' : item.intakeChannel.replaceAll('-', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())}</dd></div>}
           <div><dt>Date of death</dt><dd>{item.dateOfDeath || 'Not recorded'}</dd></div>
           <div><dt>Service location</dt><dd>{item.serviceLocation || 'Not recorded'}</dd></div>
           <div><dt>Funeral</dt><dd>{item.funeralAt || 'Date not set'} · {item.funeralLocation || 'Location not set'}</dd></div>
@@ -1357,8 +1570,8 @@ function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCas
           <div><dt>Post-mortem</dt><dd><select className="select" value={item.postMortem} onChange={(event) => changeCase(item.id, 'Updated post-mortem status', `Post-mortem status set to ${event.target.value}.`, (current) => ({ ...current, postMortem: event.target.value as FuneralCase['postMortem'] }))}><option value="pending">Pending</option><option value="required">Required</option><option value="not-required">Not required</option><option value="completed">Completed</option></select></dd></div>
         </dl></section>
         <section className="card operations__panel"><h3>Next actions</h3><ul className="operations__action-list">
-          {openStages.slice(0, 4).map((stage) => <li key={stage.id}><button type="button" onClick={() => onTab('timeline')}>{stage.label} <span>{stage.status.replaceAll('-', ' ')}</span></button></li>)}
-          {item.documents.filter((document) => document.status !== 'verified').slice(0, 2).map((document) => <li key={document.id}><button type="button" onClick={() => onTab('documents')}>{document.type} <span>{labelFor(DOCUMENT_STATUSES, document.status)}</span></button></li>)}
+          {openStages.slice(0, 4).map((stage) => <li key={stage.id}><button type="button" onClick={() => onStageAction(stage)}>{stage.label} <span>{stage.status.replaceAll('-', ' ')}</span></button></li>)}
+          {item.documents.filter((document) => document.status !== 'verified').slice(0, 2).map((document) => <li key={document.id}><button type="button" onClick={() => onDocumentAction(document)}>{document.type} <span>{labelFor(DOCUMENT_STATUSES, document.status)}</span></button></li>)}
           {openStages.length === 0 && item.documents.every((document) => document.status === 'verified') && <li><span className="muted">No pending stage or document actions.</span></li>}
         </ul></section>
       </div>
@@ -1369,20 +1582,22 @@ function CaseOverview({ item, onTab, onSection, changeCase }: { item: FuneralCas
           <Metric label="Documents verified" value={verifiedDocs} onClick={() => onTab('documents')} />
           <Metric label="Wallet entries" value={item.contributions.length} onClick={() => onTab('wallet')} />
         </div>
-        {item.type === 'cash-walk-in' ? (
-          <section className="card operations__panel">
-            <h3>Showroom quotation</h3>
-            {item.quotes.length ? item.quotes.map((quote) => <p key={quote.id}><strong>{quote.reference}</strong> · {labelFor(QUOTE_STATUSES, quote.status)} · {formatMoney(quoteTotal(quote), quote.currency)}</p>) : <p className="muted">No showroom quotation has been recorded.</p>}
-            <p><button className="link-arrow" type="button" onClick={() => onTab('finance')}>Open showroom quotation →</button></p>
-            <p><button className="link-arrow" type="button" onClick={() => onSection('wallet')}>View all Chema Wallet entries →</button></p>
-          </section>
-        ) : (
-          <section className="card operations__panel">
-            <h3>Policy funeral claim</h3>
-            <p className="muted">Complete the claim and service forms for this policy-covered case. Showroom quotation is not part of this pathway.</p>
-            <p><button className="link-arrow" type="button" onClick={() => onTab('documents')}>Open claim documents →</button></p>
-          </section>
-        )}
+        <section className="card operations__panel">
+          {item.type === 'cash-walk-in' ? (
+            <>
+              <h3>Showroom quotation</h3>
+              {item.quotes.length ? item.quotes.map((quote) => <p key={quote.id}><strong>{quote.reference}</strong> · {labelFor(QUOTE_STATUSES, quote.status)} · {formatMoney(quoteTotal(quote), quote.currency)}</p>) : <p className="muted">No showroom quotation has been recorded.</p>}
+              <p><button className="link-arrow" type="button" onClick={() => onTab('finance')}>Open showroom quotation →</button></p>
+            </>
+          ) : (
+            <>
+              <h3>Policy funeral claim</h3>
+              <p className="muted">Complete and review the funeral claim form for this policy-covered case. Showroom quotation is not part of this pathway.</p>
+              <p><button className="link-arrow" type="button" onClick={() => onTab('forms')}>Open funeral claim form →</button></p>
+            </>
+          )}
+          <p><button className="link-arrow" type="button" onClick={() => onSection('wallet')}>View all Chema Wallet entries →</button></p>
+        </section>
       </div>
     </div>
   )
@@ -1769,16 +1984,34 @@ function ChecklistWorkspace({ item, catalogue, staffOptions, actor, changeCase }
   )
 }
 
-function TimelineWorkspace({ item, staffOptions, actor, changeCase }: { item: FuneralCase; staffOptions: StaffOption[]; actor: string; changeCase: ChangeCase }) {
+function TimelineWorkspace({
+  item,
+  staffOptions,
+  actor,
+  changeCase,
+  focusStageId,
+}: {
+  item: FuneralCase
+  staffOptions: StaffOption[]
+  actor: string
+  changeCase: ChangeCase
+  focusStageId?: string
+}) {
   const [reopenReasons, setReopenReasons] = useState<Record<string, string>>({})
   const [stageError, setStageError] = useState('')
   const stages = getCaseStagesForType(item.stages, item.type)
+  useEffect(() => {
+    if (!focusStageId) return
+    const stageElement = window.document.getElementById(`case-stage-${focusStageId}`)
+    stageElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    stageElement?.focus({ preventScroll: true })
+  }, [focusStageId])
   return (
     <div className="page-stack">
       <div className="operations__notice"><strong>Flexible sequence</strong><span>Stages may overlap or be updated out of order. Reopening a completed stage requires a reason; this prototype does not enforce operational dependencies.</span></div>
       <section className="operations__timeline">
         {stages.map((stage, index) => (
-          <article className="card operations__stage" key={stage.id}>
+          <article className={`card operations__stage${focusStageId === stage.id ? ' operations__record--focused' : ''}`} id={`case-stage-${stage.id}`} tabIndex={-1} key={stage.id}>
             <div className="operations__stage-marker">{index + 1}</div>
             <div className="operations__stage-content">
               <div className="operations__record-heading"><div><h3>{stage.label}</h3><p className="muted">{stage.actualAt ? `Completed ${new Date(stage.actualAt).toLocaleString()}` : 'Actual time not recorded'}</p></div>
@@ -1794,7 +2027,7 @@ function TimelineWorkspace({ item, staffOptions, actor, changeCase }: { item: Fu
                     return
                   }
                   setStageError('')
-                  changeCase(item.id, status === 'completed' ? 'Completed stage' : stage.status === 'completed' ? 'Reopened stage' : 'Updated stage', `${stage.label} set to ${status.replaceAll('-', ' ')}.${reason ? ` Reason: ${reason}` : ''}`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, status, blocker: reason || entry.blocker, actualAt: status === 'completed' ? nowIso() : status === 'not-started' || status === 'cancelled' ? undefined : entry.actualAt } : entry) }), () => {
+                  changeCase(item.id, status === 'completed' ? 'Completed stage' : stage.status === 'completed' ? 'Reopened stage' : 'Updated stage', `${stage.label} set to ${status.replaceAll('-', ' ')}.${reason ? ` Reason: ${reason}` : ''}`, (current) => ({ ...current, stages: current.stages.map((entry) => entry.id === stage.id ? { ...entry, label: stage.label, status, blocker: reason || entry.blocker, actualAt: status === 'completed' ? nowIso() : status === 'not-started' || status === 'cancelled' ? undefined : entry.actualAt } : entry) }), () => {
                     if (!env.useMock) {
                       void fetch('/api/whatsapp/notify-task', {
                         method: 'POST',
@@ -1898,8 +2131,39 @@ function TimelineWorkspace({ item, staffOptions, actor, changeCase }: { item: Fu
   )
 }
 
-function DocumentsWorkspace({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
+function DocumentsWorkspace({
+  item,
+  actor,
+  changeCase,
+  focusDocumentId,
+}: {
+  item: FuneralCase
+  actor: string
+  changeCase: ChangeCase
+  focusDocumentId?: string
+}) {
   const [error, setError] = useState('')
+  useEffect(() => {
+    if (!focusDocumentId) return
+    const documentElement = window.document.getElementById(`case-document-${focusDocumentId}`)
+    documentElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    documentElement?.focus({ preventScroll: true })
+  }, [focusDocumentId])
+  const documentTypes = [
+    'Death claim form',
+    'Quotation / estimate form',
+    'Body removal form',
+    'Body identification form',
+    'Sign-off form',
+    'Service form',
+    'Vehicle checklist',
+    'Security / items handover',
+    'Client feedback / checklist',
+    'Burial order',
+    'Police clearance',
+    'Death certificate',
+    'Post-mortem report',
+  ]
   const addDocument = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const formElement = event.currentTarget
@@ -1931,11 +2195,11 @@ function DocumentsWorkspace({ item, actor, changeCase }: { item: FuneralCase; ac
   }
   return (
     <div className="page-stack">
-      <section className="card operations__panel"><h3>Track a required document</h3><form className="operations__form-row" onSubmit={addDocument}><label className="field"><span className="field__label">Document type</span><input className="input" name="type" placeholder="Burial order, clearance, ID…" required /></label><button className="btn btn--primary" type="submit">Add document record</button></form></section>
+      <section className="card operations__panel"><h3>Track a required document</h3><form className="operations__form-row" onSubmit={addDocument}><label className="field"><span className="field__label">Document type</span><select className="select" name="type" required><option value="">Choose the required form</option>{documentTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></label><button className="btn btn--primary" type="submit">Add document record</button></form></section>
       {error && <p className="operations__error" role="alert">{error}</p>}
       <section className="card operations__panel"><h3>Case documents</h3>
         {item.documents.length ? <div className="operations__item-list">{item.documents.map((entry) => (
-          <article key={entry.id} className="operations__record"><div className="operations__record-heading"><div><h4>{entry.type}</h4><p className="muted">{entry.receivedAt ? `Received ${new Date(entry.receivedAt).toLocaleString()} by ${entry.receivedBy}` : 'Not received'}{entry.verifiedAt ? ` · Verified ${new Date(entry.verifiedAt).toLocaleString()} by ${entry.verifiedBy}` : ''}</p></div>
+          <article key={entry.id} id={`case-document-${entry.id}`} tabIndex={-1} aria-current={focusDocumentId === entry.id ? 'location' : undefined} className={`operations__record${focusDocumentId === entry.id ? ' operations__record--focused' : ''}`}><div className="operations__record-heading"><div><h4>{entry.type}</h4><p className="muted">{entry.receivedAt ? `Received ${new Date(entry.receivedAt).toLocaleString()} by ${entry.receivedBy}` : 'Not received'}{entry.verifiedAt ? ` · Verified ${new Date(entry.verifiedAt).toLocaleString()} by ${entry.verifiedBy}` : ''}</p></div>
             <label className="field"><span className="visually-hidden">Verification status for {entry.type}</span><select className="select" value={entry.status} onChange={(event) => setStatus(entry, event.target.value as DocumentStatus)}>{DOCUMENT_STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select></label></div>
           <label className="field"><span className="field__label">Staff notes</span><input className="input" defaultValue={entry.notes} onBlur={(event) => event.target.value !== entry.notes && changeCase(item.id, 'Updated document notes', `Notes updated for ${entry.type}.`, (current) => ({ ...current, documents: current.documents.map((document) => document.id === entry.id ? { ...document, notes: event.target.value } : document) }))} /></label>
         </article>))}</div> : <EmptyState title="No documents recorded" detail="Add missing or received document types to create a case-level verification record."/>}
@@ -1960,6 +2224,23 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
       status: 'planned',
       plannedAt: String(form.get('plannedAt') ?? '') ? new Date(String(form.get('plannedAt'))).toISOString() : undefined,
       notes: String(form.get('notes') ?? '').trim(),
+      itemsManifest: String(form.get('itemsManifest') ?? '').trim(),
+      vehicleChecklist: {
+        vehicleClean: form.get('vehicleClean') === 'on',
+        fuelLevel: form.get('fuelLevel') === 'on',
+        tyres: form.get('tyres') === 'on',
+        lights: form.get('lights') === 'on',
+        casketSecured: form.get('casketSecured') === 'on',
+        itemsCounted: form.get('itemsCounted') === 'on',
+        signedBy: String(form.get('checklistSignedBy') ?? '').trim(),
+        signedAt: String(form.get('checklistSignedBy') ?? '').trim() ? nowIso() : undefined,
+      },
+      securityCheck: {
+        checkedBy: String(form.get('securityCheckedBy') ?? '').trim(),
+        checklistCleared: form.get('securityCleared') === 'on',
+        notes: String(form.get('securityNotes') ?? '').trim(),
+        signedAt: String(form.get('securityCheckedBy') ?? '').trim() ? nowIso() : undefined,
+      },
     }
     changeCase(item.id, 'Created transport movement', `${movement.leg}: ${movement.pickup} → ${movement.destination}.`, (current) => ({ ...current, movements: [...current.movements, movement] }), () => {
       if (!env.useMock) {
@@ -1990,7 +2271,25 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
         <label className="field"><span className="field__label">Driver / team</span><input className="input" name="driver" /></label>
         <label className="field"><span className="field__label">Planned date & time</span><input className="input" type="datetime-local" name="plannedAt" /></label>
         <label className="field operations__form-wide"><span className="field__label">Notes</span><input className="input" name="notes" /></label>
-      </div><button className="btn btn--primary" type="submit">Add movement</button></form></section>
+        <label className="field operations__form-wide"><span className="field__label">Items / clothing manifest sent with the vehicle</span><textarea className="input" name="itemsManifest" rows={2} /></label>
+      </div>
+      <fieldset className="operations__form-grid operations__case-fields"><legend>Vehicle checklist</legend>
+        {[
+          ['vehicleClean', 'Vehicle clean and presentable'],
+          ['fuelLevel', 'Fuel level checked'],
+          ['tyres', 'Tyres checked'],
+          ['lights', 'Lights and safety equipment checked'],
+          ['casketSecured', 'Casket / remains secured'],
+          ['itemsCounted', 'All items and clothing counted'],
+        ].map(([name, label]) => <label className="field" key={name}><span><input type="checkbox" name={name} /> {label}</span></label>)}
+        <label className="field"><span className="field__label">Checklist signed by</span><input className="input" name="checklistSignedBy" /></label>
+      </fieldset>
+      <fieldset className="operations__form-grid operations__case-fields"><legend>Security release and handover</legend>
+        <label className="field"><span><input type="checkbox" name="securityCleared" /> Security confirms all items left with the driver</span></label>
+        <label className="field"><span className="field__label">Security officer</span><input className="input" name="securityCheckedBy" /></label>
+        <label className="field operations__form-wide"><span className="field__label">Security notes</span><input className="input" name="securityNotes" /></label>
+      </fieldset>
+      <button className="btn btn--primary" type="submit">Add movement</button></form></section>
       <section className="card operations__panel"><h3>Transport movements</h3>
         {item.movements.length ? <div className="operations__item-list">{item.movements.map((movement) => <article className="operations__record" key={movement.id}>
           <div className="operations__record-heading"><div><h4>{movement.leg}</h4><p className="muted">{movement.pickup} → {movement.destination} · {movement.vehicle || 'No vehicle set'} · {movement.driver || 'No driver set'}</p></div>
@@ -2017,6 +2316,16 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
               })
             }}>{(['planned', 'assigned', 'in-progress', 'completed', 'cancelled'] as TransportStatus[]).map((status) => <option key={status} value={status}>{status.replaceAll('-', ' ')}</option>)}</select></label></div>
           <p className="muted">Planned: {movement.plannedAt ? new Date(movement.plannedAt).toLocaleString() : 'Not set'}{movement.actualAt ? ` · Completed: ${new Date(movement.actualAt).toLocaleString()}` : ''}</p>
+            {movement.itemsManifest && <p><strong>Manifest:</strong> {movement.itemsManifest}</p>}
+            {movement.vehicleChecklist && <p className="muted">Vehicle: {[
+              movement.vehicleChecklist.vehicleClean && 'clean',
+              movement.vehicleChecklist.fuelLevel && 'fuel',
+              movement.vehicleChecklist.tyres && 'tyres',
+              movement.vehicleChecklist.lights && 'lights',
+              movement.vehicleChecklist.casketSecured && 'casket secured',
+              movement.vehicleChecklist.itemsCounted && 'items counted',
+            ].filter(Boolean).join(', ') || 'No checklist items confirmed'}{movement.vehicleChecklist.signedBy ? ` · Signed by ${movement.vehicleChecklist.signedBy}` : ''}</p>}
+            {movement.securityCheck && <p className="muted">Security: {movement.securityCheck.checklistCleared ? 'all items cleared for release' : 'release pending'}{movement.securityCheck.checkedBy ? ` · ${movement.securityCheck.checkedBy}` : ''}{movement.securityCheck.notes ? ` · ${movement.securityCheck.notes}` : ''}</p>}
           <label className="field"><span className="field__label">Notes</span><input className="input" defaultValue={movement.notes} onBlur={(event) => event.target.value !== movement.notes && changeCase(item.id, 'Updated transport notes', `${movement.leg} notes updated.`, (current) => ({ ...current, movements: current.movements.map((entry) => entry.id === movement.id ? { ...entry, notes: event.target.value } : entry) }))} /></label>
         </article>)}</div> : <EmptyState title="No transport movements yet" detail="Record pickup-to-mortuary and mortuary-to-gravesite legs when details are known."/>}
       </section>
@@ -2024,31 +2333,96 @@ function TransportWorkspace({ item, changeCase }: { item: FuneralCase; changeCas
   )
 }
 
-function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: string; changeCase: ChangeCase }) {
+function CaseFinance({
+  item,
+  catalogue,
+  actor,
+  changeCase,
+  createQuote,
+  updateQuoteStatus,
+  createInvoice,
+  onOpenCatalogue,
+}: {
+  item: FuneralCase
+  catalogue: CatalogueItem[]
+  actor: string
+  changeCase: ChangeCase
+  createQuote: (
+    caseId: string,
+    input: { requestId: string; lines: Array<{ catalogueItemId: string; quantity: number }>; notes: string },
+  ) => Promise<CaseQuote>
+  updateQuoteStatus: (caseId: string, quoteId: string, status: QuoteStatus) => Promise<CaseQuote>
+  createInvoice: (caseId: string, quoteId: string) => Promise<CaseQuote>
+  onOpenCatalogue: () => void
+}) {
   const [error, setError] = useState('')
-  const addQuote = (event: FormEvent<HTMLFormElement>) => {
+  const [quoteError, setQuoteError] = useState('')
+  const [quoteSaving, setQuoteSaving] = useState(false)
+  const [quoteUpdating, setQuoteUpdating] = useState(false)
+  const [printingQuoteId, setPrintingQuoteId] = useState('')
+  const [quoteLines, setQuoteLines] = useState([{ id: newId('draft-line'), catalogueItemId: '', quantity: 1 }])
+  const quoteRequestId = useRef('')
+  const pricedItems = catalogue.filter((entry) => entry.active && entry.price !== undefined)
+  const previewCurrencies = new Set(quoteLines.flatMap((line) => {
+    const selected = pricedItems.find((entry) => entry.id === line.catalogueItemId)
+    return selected ? [selected.currency ?? 'USD'] : []
+  }))
+  const previewTotal = quoteLines.reduce((total, line) => {
+    const selected = pricedItems.find((entry) => entry.id === line.catalogueItemId)
+    return total + (selected?.price ?? 0) * line.quantity
+  }, 0)
+
+  useEffect(() => {
+    if (!printingQuoteId) return
+    const timer = window.setTimeout(() => {
+      window.print()
+      setPrintingQuoteId('')
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [printingQuoteId])
+
+  const addQuote = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const formElement = event.currentTarget
     const form = new FormData(formElement)
-    const amount = amountValue(String(form.get('amount') ?? ''))
-    const currency = String(form.get('currency') ?? '').trim().toUpperCase()
-    if (amount === undefined || !/^[A-Z]{3}$/.test(currency)) {
-      setError('Enter a valid non-negative amount and three-letter currency code.')
+    const notes = String(form.get('notes') ?? '').trim()
+    const selectedLines = quoteLines.map(({ catalogueItemId, quantity }) => ({
+      catalogueItemId,
+      quantity: Number(quantity),
+    }))
+    if (
+      selectedLines.some((line) =>
+        !line.catalogueItemId ||
+        !Number.isInteger(line.quantity) ||
+        line.quantity < 1 ||
+        !pricedItems.some((entry) => entry.id === line.catalogueItemId),
+      )
+    ) {
+      setQuoteError('Choose an active, priced catalogue item and a whole-number quantity for every line.')
       return
     }
-    const quote: CaseQuote = {
-      id: newId('quote'),
-      reference: makeReference('QUOTE', item.quotes.map((entry) => entry.reference)),
-      status: 'draft',
-      lines: [{ id: newId('line'), description: String(form.get('description') ?? '').trim(), checklistItemId: String(form.get('checklistItemId') ?? '') || undefined, amount }],
-      currency,
-      createdAt: nowIso(),
-      notes: String(form.get('notes') ?? '').trim(),
+    if (new Set(selectedLines.map((line) => line.catalogueItemId)).size !== selectedLines.length) {
+      setQuoteError('Add each catalogue item once and adjust its quantity instead of duplicating the line.')
+      return
     }
-    changeCase(item.id, 'Created quote', `${quote.reference} created for ${formatMoney(amount, currency)} (manual demo entry).`, (current) => ({ ...current, quotes: [...current.quotes, quote] }), () => {
-      setError('')
-      formElement.reset()
-    })
+    if (previewCurrencies.size !== 1) {
+      setQuoteError('A quotation must use items priced in a single currency.')
+      return
+    }
+
+    setQuoteSaving(true)
+    setQuoteError('')
+    if (!quoteRequestId.current) quoteRequestId.current = globalThis.crypto.randomUUID()
+    try {
+      await createQuote(item.id, { requestId: quoteRequestId.current, lines: selectedLines, notes })
+      quoteRequestId.current = ''
+      setQuoteLines([{ id: newId('draft-line'), catalogueItemId: '', quantity: 1 }])
+      if (formElement.isConnected) formElement.reset()
+    } catch (quoteSaveError) {
+      setQuoteError(getErrorMessage(quoteSaveError))
+    } finally {
+      setQuoteSaving(false)
+    }
   }
   const addPayment = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -2073,18 +2447,120 @@ function CaseFinance({ item, actor, changeCase }: { item: FuneralCase; actor: st
   }
   return (
     <div className="page-stack">
-      <div className="operations__notice"><strong>Manual records only</strong><span>This prototype does not issue financial documents, collect funds, verify receipts, or initiate a payment. Prices and currency are entered by demo staff.</span></div>
-      <section className="card operations__panel"><h3>Record a quotation</h3><form className="operations__form" onSubmit={addQuote}><div className="operations__form-grid">
-        <label className="field"><span className="field__label">Checklist item link</span><select className="select" name="checklistItemId" defaultValue=""><option value="">General case charge</option>{item.checklist.filter((task) => !task.removedAt).map((task) => <option key={task.id} value={task.id}>{task.name}</option>)}</select></label>
-        <label className="field"><span className="field__label">Description</span><input className="input" name="description" required /></label>
-        <label className="field"><span className="field__label">Amount</span><input className="input" name="amount" type="number" step="0.01" min="0" required /></label>
-        <label className="field"><span className="field__label">Currency code</span><input className="input" name="currency" maxLength={3} placeholder="e.g. USD" required /></label>
-        <label className="field operations__form-wide"><span className="field__label">Notes</span><input className="input" name="notes" /></label>
-      </div><button className="btn btn--primary" type="submit">Create draft quotation</button></form></section>
-      <section className="card operations__panel"><h3>Quotation history</h3>{item.quotes.length ? <div className="operations__item-list">{item.quotes.map((quote) => (
-        <article className="operations__record" key={quote.id}><div className="operations__record-heading"><div><h4>{quote.reference} · {formatMoney(quoteTotal(quote), quote.currency)}</h4><p className="muted">{new Date(quote.createdAt).toLocaleString()} · {quote.notes || 'No note'}</p></div>
-          <label className="field"><span className="visually-hidden">Quote status for {quote.reference}</span><select className="select" value={quote.status} onChange={(event) => changeCase(item.id, 'Updated quotation status', `${quote.reference} set to ${event.target.value}.`, (current) => ({ ...current, quotes: current.quotes.map((entry) => entry.id === quote.id ? { ...entry, status: event.target.value as QuoteStatus, acceptedAt: event.target.value === 'accepted' ? nowIso() : entry.acceptedAt } : entry) }))}><option value={quote.status}>{labelFor(QUOTE_STATUSES, quote.status)}</option>{nextQuoteStatuses(quote.status).map((status) => <option key={status} value={status}>{labelFor(QUOTE_STATUSES, status)}</option>)}</select></label></div></article>
-      ))}</div> : <p className="muted">No quotations recorded.</p>}</section>
+      <div className="operations__notice"><strong>Quotation and invoice records</strong><span>Cash clients are quoted from the active showroom catalogue. Policy coverage remains subject to the claim review; catalogue totals do not imply insurer approval. Invoice creation is available after a quote is accepted, and payments are still recorded separately.</span></div>
+      <section className="card operations__panel">
+        <h3>Create an itemized quotation</h3>
+        <form className="operations__form" onSubmit={(event) => void addQuote(event)} aria-busy={quoteSaving}>
+          <div className="operations__form-grid">
+            <label className="field"><span className="field__label">Client path</span><input className="input" value={item.type === 'cash-walk-in' ? 'Cash client' : `Assurance / Policy · ${item.policyReference || 'reference not recorded'}`} readOnly /></label>
+            <label className="field"><span className="field__label">Deceased</span><input className="input" value={item.deceasedName} readOnly /></label>
+            <label className="field"><span className="field__label">Next of kin / client</span><input className="input" value={item.customerName} readOnly /></label>
+            <label className="field"><span className="field__label">Contact number</span><input className="input" value={item.phone} readOnly /></label>
+          </div>
+          {pricedItems.length ? (
+            <div className="operations__item-list">
+              {quoteLines.map((line, index) => {
+                const selected = pricedItems.find((entry) => entry.id === line.catalogueItemId)
+                return (
+                  <div className="operations__form-grid" key={line.id}>
+                    <label className="field">
+                      <span className="field__label">Service / item {index + 1}</span>
+                      <select className="select" value={line.catalogueItemId} required onChange={(event) => setQuoteLines((current) => current.map((entry) => entry.id === line.id ? { ...entry, catalogueItemId: event.target.value } : entry))}>
+                        <option value="">Choose from showroom</option>
+                        {pricedItems.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} · {entry.category} · {formatMoney(entry.price ?? 0, entry.currency ?? 'USD')} / {entry.unit ?? 'unit'}</option>)}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span className="field__label">Quantity</span>
+                      <input className="input" type="number" min="1" max="1000" step="1" value={line.quantity} required onChange={(event) => setQuoteLines((current) => current.map((entry) => entry.id === line.id ? { ...entry, quantity: Number(event.target.value) } : entry))} />
+                    </label>
+                    <div className="field">
+                      <span className="field__label">Line estimate</span>
+                      <strong>{selected ? formatMoney((selected.price ?? 0) * line.quantity, selected.currency ?? 'USD') : 'Select an item'}</strong>
+                    </div>
+                    {quoteLines.length > 1 && <button className="btn btn--outline btn--sm" type="button" onClick={() => setQuoteLines((current) => current.filter((entry) => entry.id !== line.id))}>Remove line</button>}
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="operations__empty"><p>No active showroom items have approved prices yet.</p><button className="btn btn--outline" type="button" onClick={onOpenCatalogue}>Set up showroom pricing</button></div>
+          )}
+          {pricedItems.length > 0 && <button className="btn btn--outline btn--sm" type="button" onClick={() => setQuoteLines((current) => [...current, { id: newId('draft-line'), catalogueItemId: '', quantity: 1 }])}>Add another item</button>}
+          <label className="field"><span className="field__label">Notes</span><textarea className="input" name="notes" rows={3} maxLength={1000} placeholder="Additional requests or quotation notes" /></label>
+          <div className="quote-summary"><span>Estimated total · {previewCurrencies.size === 1 ? [...previewCurrencies][0] : 'select one currency'}</span><strong>{previewCurrencies.size === 1 ? formatMoney(previewTotal, [...previewCurrencies][0]) : '—'}</strong></div>
+          {quoteError && <p className="operations__error" role="alert">{quoteError}</p>}
+          <button className="btn btn--primary" type="submit" disabled={quoteSaving || pricedItems.length === 0}>{quoteSaving ? 'Saving quotation…' : 'Save draft quotation'}</button>
+        </form>
+      </section>
+      <section className="card operations__panel">
+        <h3>Quotation and invoice history</h3>
+        {item.quotes.length ? <div className="operations__item-list">{item.quotes.map((quote) => (
+          <article className={`operations__record operations__quote-print${printingQuoteId === quote.id ? ' is-printing' : ''}`} key={quote.id}>
+            <div className="operations__record-heading">
+              <div>
+                <p className="eyebrow">{quote.documentType === 'invoice' ? 'Invoice' : 'Quotation'} · {quote.reference}</p>
+                {quote.invoiceReference && <p className="muted">Invoice reference: {quote.invoiceReference}</p>}
+                <h4>{formatMoney(quoteTotal(quote), quote.currency)}</h4>
+                <p className="muted">{new Date(quote.createdAt).toLocaleString()} · {quote.notes || 'No additional notes'}</p>
+              </div>
+              <label className="field operations__quote-actions">
+                <span className="visually-hidden">Status for {quote.reference}</span>
+                <select className="select" value={quote.status} disabled={quoteUpdating} onChange={(event) => {
+                  const status = event.target.value as QuoteStatus
+                  setQuoteUpdating(true)
+                  setQuoteError('')
+                  void updateQuoteStatus(item.id, quote.id, status)
+                    .catch((updateError) => setQuoteError(getErrorMessage(updateError)))
+                    .finally(() => setQuoteUpdating(false))
+                }}>
+                  <option value={quote.status}>{labelFor(QUOTE_STATUSES, quote.status)}</option>
+                  {nextQuoteStatuses(quote.status).map((status) => <option key={status} value={status}>{labelFor(QUOTE_STATUSES, status)}</option>)}
+                </select>
+              </label>
+            </div>
+            <header className="official-form-sheet__header">
+               <p className="eyebrow">Fidelity Life Assurance · Funeral Services</p>
+               <h3>{quote.documentType === 'invoice' ? 'INVOICE' : 'QUOTATION / ESTIMATE'}</h3>
+               <dl className="official-form-sheet__details">
+                 <div><dt>Document number</dt><dd>{quote.invoiceReference || quote.reference}</dd></div>
+                 <div><dt>Date</dt><dd>{new Date(quote.invoicedAt ?? quote.issuedAt ?? quote.createdAt).toLocaleDateString()}</dd></div>
+                 <div><dt>Name of deceased</dt><dd>{item.deceasedName}</dd></div>
+                 <div><dt>Next of kin / client</dt><dd>{item.customerName}</dd></div>
+                 <div><dt>Contact number</dt><dd>{item.phone || '—'}</dd></div>
+                 <div><dt>Branch</dt><dd>{item.branch || '—'}</dd></div>
+               </dl>
+            </header>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Service / item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead>
+                <tbody>{quote.lines.map((line) => <tr key={line.id}>
+                  <td data-label="Service / item">{line.description}</td>
+                  <td data-label="Quantity">{line.quantity ?? 1} {line.unit ?? 'unit'}</td>
+                  <td data-label="Unit price">{formatMoney(line.unitPrice ?? line.amount, quote.currency)}</td>
+                  <td data-label="Line total">{formatMoney(line.amount, quote.currency)}</td>
+                </tr>)}</tbody>
+                <tfoot><tr><th colSpan={3}>Total</th><th>{formatMoney(quoteTotal(quote), quote.currency)}</th></tr></tfoot>
+              </table>
+            </div>
+            {quote.notes && <p className="muted">Notes / payment terms: {quote.notes}</p>}
+            <p className="muted">Policy benefits and exclusions are confirmed through the claim review. This document records selected services and prices only.</p>
+            <p className="muted">Use payment instructions confirmed separately by Fidelity Finance.</p>
+            <div className="operations__quote-signatures"><span>Client / next-of-kin signature: _______________________</span><span>Fidelity representative: _______________________</span></div>
+            <div className="operations__form-row operations__quote-actions">
+              <button className="btn btn--outline btn--sm" type="button" onClick={() => setPrintingQuoteId(quote.id)}>Print {quote.documentType === 'invoice' ? 'invoice' : 'quotation'}</button>
+              {quote.status === 'accepted' && !quote.invoiceReference && <button className="btn btn--primary btn--sm" type="button" disabled={quoteUpdating} onClick={() => {
+                setQuoteUpdating(true)
+                setQuoteError('')
+                void createInvoice(item.id, quote.id)
+                  .catch((invoiceError) => setQuoteError(getErrorMessage(invoiceError)))
+                  .finally(() => setQuoteUpdating(false))
+              }}>Create invoice</button>}
+            </div>
+          </article>
+        ))}</div> : <p className="muted">No quotations recorded.</p>}
+        {quoteError && <p className="operations__error" role="alert">{quoteError}</p>}
+      </section>
       <section className="card operations__panel"><h3>Record a payment entry</h3><form className="operations__form" onSubmit={addPayment}><div className="operations__form-grid">
         <label className="field"><span className="field__label">Amount</span><input className="input" name="amount" type="number" min="0.01" step="0.01" required /></label>
         <label className="field"><span className="field__label">Currency code</span><input className="input" name="currency" maxLength={3} required /></label>
@@ -2563,29 +3039,106 @@ function TokenChargesWorkspace({
   )
 }
 
-function CatalogueWorkspace({ items, onCreate, onToggle }: { items: CatalogueItem[]; onCreate: (item: CatalogueItem) => void; onToggle: (item: CatalogueItem) => void }) {
-  const addItem = (event: FormEvent<HTMLFormElement>) => {
+function CatalogueWorkspace({
+  items,
+  onSave,
+  onToggle,
+}: {
+  items: CatalogueItem[]
+  onSave: (item: CatalogueItem) => Promise<void>
+  onToggle: (item: CatalogueItem) => Promise<void>
+}) {
+  const [savingId, setSavingId] = useState('')
+  const [error, setError] = useState('')
+  const saveItem = async (event: FormEvent<HTMLFormElement>, item?: CatalogueItem) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    onCreate({
-      id: newId('catalogue'),
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const priceRaw = String(form.get('price') ?? '').trim()
+    const price = priceRaw ? amountValue(priceRaw) : undefined
+    const currency = String(form.get('currency') ?? 'USD').trim().toUpperCase()
+    const unit = String(form.get('unit') ?? '').trim()
+    if ((priceRaw && price === undefined) || (price !== undefined && !/^[A-Z]{3}$/.test(currency)) || !unit) {
+      setError('Enter a non-negative approved price, a three-letter currency, and a unit. Leave price blank until approved.')
+      return
+    }
+
+    const nextItem: CatalogueItem = {
+      id: item?.id ?? newId('catalogue'),
       name: String(form.get('name') ?? '').trim(),
       category: String(form.get('category') ?? '').trim(),
       description: String(form.get('description') ?? '').trim(),
-      active: true,
-      createdAt: nowIso(),
-    })
-    event.currentTarget.reset()
+      unit,
+      price,
+      currency,
+      active: item?.active ?? true,
+      createdAt: item?.createdAt ?? nowIso(),
+    }
+    setSavingId(nextItem.id)
+    setError('')
+    try {
+      await onSave(nextItem)
+      if (!item && formElement.isConnected) formElement.reset()
+    } catch (saveError) {
+      setError(getErrorMessage(saveError))
+    } finally {
+      setSavingId('')
+    }
   }
+  const toggleItem = async (item: CatalogueItem) => {
+    setSavingId(item.id)
+    setError('')
+    try {
+      await onToggle(item)
+    } catch (saveError) {
+      setError(getErrorMessage(saveError))
+    } finally {
+      setSavingId('')
+    }
+  }
+  const pricedItems = items.filter((item) => item.active && item.price !== undefined)
   return (
     <section className="page-stack">
-      <div className="operations__notice"><strong>No prices configured</strong><span>Catalogue entries are unpriced. Fidelity-approved catalogue, pricing, packages and templates must be supplied before operational use.</span></div>
-      <section className="card operations__panel"><h3>Add catalogue item</h3><form className="operations__form" onSubmit={addItem}><div className="operations__form-grid">
-        <label className="field"><span className="field__label">Name</span><input className="input" name="name" required /></label>
-        <label className="field"><span className="field__label">Category</span><input className="input" name="category" required /></label>
-        <label className="field operations__form-wide"><span className="field__label">Description</span><input className="input" name="description" /></label>
-      </div><button className="btn btn--primary" type="submit">Add unpriced item</button></form></section>
-      <section className="card operations__panel"><h3>Service and product catalogue</h3>{items.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Name</th><th>Category</th><th>Description</th><th>Status</th><th>Control</th></tr></thead><tbody>{items.map((item) => <tr key={item.id}><td data-label="Name">{item.name}</td><td data-label="Category">{item.category}</td><td data-label="Description">{item.description || '—'}</td><td data-label="Status">{item.active ? 'Active' : 'Inactive'}</td><td data-label="Control"><button type="button" className="btn btn--outline btn--sm" onClick={() => onToggle(item)}>{item.active ? 'Deactivate' : 'Activate'}</button></td></tr>)}</tbody></table></div> : <EmptyState title="Catalogue is empty" detail="Add approved service and product names without attaching prices."/>}</section>
+      <div className="operations__notice"><strong>{pricedItems.length} priced showroom item{pricedItems.length === 1 ? '' : 's'}</strong><span>Only active items with a Fidelity-approved price can be added to a quotation. Existing quotes retain their original price snapshots when the catalogue changes.</span></div>
+      <section className="card operations__panel">
+        <h3>Add showroom item</h3>
+        <form className="operations__form" onSubmit={(event) => void saveItem(event)} aria-busy={savingId !== ''}>
+          <div className="operations__form-grid">
+            <label className="field"><span className="field__label">Item or service</span><input className="input" name="name" required /></label>
+            <label className="field"><span className="field__label">Category</span><input className="input" name="category" required /></label>
+            <label className="field"><span className="field__label">Unit</span><input className="input" name="unit" placeholder="each, day, service, set" defaultValue="unit" required /></label>
+            <label className="field"><span className="field__label">Approved unit price (optional)</span><input className="input" name="price" type="number" step="0.01" min="0" placeholder="Leave blank until approved" /></label>
+            <label className="field"><span className="field__label">Currency</span><input className="input" name="currency" defaultValue="USD" maxLength={3} required /></label>
+            <label className="field operations__form-wide"><span className="field__label">Description</span><input className="input" name="description" /></label>
+          </div>
+          {error && <p className="operations__error" role="alert">{error}</p>}
+          <button className="btn btn--primary" type="submit" disabled={savingId !== ''}>Add showroom item</button>
+        </form>
+      </section>
+      <section className="card operations__panel">
+        <h3>Showroom catalogue and approved pricing</h3>
+        {items.length ? <div className="operations__item-list">{items.map((item) => (
+          <form className="operations__record" key={item.id} onSubmit={(event) => void saveItem(event, item)} aria-busy={savingId === item.id}>
+            <div className="operations__record-heading">
+              <div><h4>{item.name}</h4><p className="muted">{item.category}{item.description ? ` · ${item.description}` : ''}</p></div>
+              <span>{item.active ? 'Available' : 'Unavailable'}</span>
+            </div>
+            <div className="operations__form-grid">
+              <label className="field"><span className="field__label">Item or service</span><input className="input" name="name" defaultValue={item.name} required /></label>
+              <label className="field"><span className="field__label">Category</span><input className="input" name="category" defaultValue={item.category} required /></label>
+              <label className="field operations__form-wide"><span className="field__label">Description</span><input className="input" name="description" defaultValue={item.description} /></label>
+              <label className="field"><span className="field__label">Unit</span><input className="input" name="unit" defaultValue={item.unit ?? 'unit'} required /></label>
+              <label className="field"><span className="field__label">Approved unit price</span><input className="input" name="price" type="number" step="0.01" min="0" defaultValue={item.price ?? ''} placeholder="Unpriced" /></label>
+              <label className="field"><span className="field__label">Currency</span><input className="input" name="currency" defaultValue={item.currency ?? 'USD'} maxLength={3} required /></label>
+            </div>
+            <div className="operations__form-row">
+              <button className="btn btn--primary btn--sm" type="submit" disabled={savingId !== ''}>Save pricing</button>
+              <button className="btn btn--outline btn--sm" type="button" disabled={savingId !== ''} onClick={() => void toggleItem(item)}>{item.active ? 'Remove from showroom' : 'Make available'}</button>
+              {item.price !== undefined && <span className="muted">{formatMoney(item.price, item.currency ?? 'USD')} / {item.unit ?? 'unit'}</span>}
+            </div>
+          </form>
+        ))}</div> : <EmptyState title="Showroom catalogue is empty" detail="Add approved service and product names, then set prices before creating client quotations."/>}
+      </section>
     </section>
   )
 }
@@ -2616,9 +3169,10 @@ function WalletWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenCa
 
   return (
     <section className="page-stack">
-      <p>
-        <Link className="btn btn--primary" to={paths.accountChemaWallet}>Open Chema Wallet verification and payouts</Link>
-      </p>
+      <div className="operations__notice" role="note">
+        <strong>Case-linked contribution records</strong>
+        <span>This workspace does not connect to an external Chema portal or process payouts. Verify payment and ledger evidence before treating a contribution entry as settled funds.</span>
+      </div>
 
       <div className="operations__metrics operations__metrics--compact">
         <Metric label="Open funeral cases" value={cases.filter((item) => item.status !== 'closed').length} onClick={() => undefined} />
@@ -2700,6 +3254,7 @@ function WalletWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenCa
                         <button className="link-arrow" type="button" onClick={() => onOpenCase(item.id, 'wallet')}>
                           Open case
                         </button>
+                        <span className="muted">Receipt: {contribution.reference || contribution.id}</span>
                       </div>
                     </td>
                   </tr>
@@ -2715,12 +3270,29 @@ function WalletWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenCa
   )
 }
 
-function FinanceWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenCase: (id: string, tab?: CaseTab) => void }) {
+function FinanceWorkspace({
+  cases,
+  onOpenCase,
+  onOpenCases,
+  onOpenCatalogue,
+}: {
+  cases: FuneralCase[]
+  onOpenCase: (id: string, tab?: CaseTab) => void
+  onOpenCases: () => void
+  onOpenCatalogue: () => void
+}) {
   const quotes = cases.flatMap((item) => item.quotes.map((quote) => ({ item, quote })))
   const payments = cases.flatMap((item) => item.payments.map((payment) => ({ item, payment })))
   return (
     <section className="page-stack">
-      <div className="operations__notice"><strong>Manual finance register only</strong><span>Numbers are entered by staff, not calculated from a price catalogue. This prototype does not collect, settle or refund funds.</span></div>
+      <div className="operations__notice">
+        <strong>Create a quotation from a case</strong>
+        <span>Open a funeral case and use its Finance tab to build an itemized quote from approved, priced showroom items. Add or update prices in Services & products first. This prototype records quotes and payment entries; it does not collect or settle funds.</span>
+        <div className="cluster">
+          <button className="btn btn--outline btn--sm" type="button" onClick={onOpenCases}>Open funeral cases</button>
+          <button className="btn btn--outline btn--sm" type="button" onClick={onOpenCatalogue}>Set showroom prices</button>
+        </div>
+      </div>
       <section className="card operations__panel"><h3>Case-linked quotations</h3>{quotes.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Quote</th><th>Case</th><th>Description</th><th>Amount</th><th>Status</th><th /></tr></thead><tbody>{quotes.map(({ item, quote }) => <tr key={quote.id}><td data-label="Quote">{quote.reference}</td><td data-label="Case">{item.reference}</td><td data-label="Description">{quote.lines.map((line) => line.description).join(', ')}</td><td data-label="Amount">{formatMoney(quoteTotal(quote), quote.currency)}</td><td data-label="Status">{labelFor(QUOTE_STATUSES, quote.status)}</td><td><button className="link-arrow" type="button" onClick={() => onOpenCase(item.id, 'finance')}>Open case</button></td></tr>)}</tbody></table></div> : <p className="muted">No quotations have been recorded.</p>}</section>
       <section className="card operations__panel"><h3>Outstanding amounts (by quote currency)</h3>{cases.map((item) => {
         const currencies = [...new Set(item.quotes.map((quote) => quote.currency))]
@@ -2734,10 +3306,45 @@ function FinanceWorkspace({ cases, onOpenCase }: { cases: FuneralCase[]; onOpenC
 
 function ReportsWorkspace({ state, onExport, onExportWallet }: { state: OperationsState; onExport: () => void; onExportWallet: () => void }) {
   const totalsByStatus = CASE_STATUSES.map(({ value, label }) => ({ label, count: state.cases.filter((item) => item.status === value).length }))
+  const [period, setPeriod] = useState<'week' | 'month' | 'year'>('month')
+  const [now] = useState(() => new Date())
+  const periodStart = new Date(now)
+  if (period === 'week') periodStart.setDate(now.getDate() - 7)
+  if (period === 'month') periodStart.setMonth(now.getMonth() - 1)
+  if (period === 'year') periodStart.setFullYear(now.getFullYear() - 1)
+  const periodCases = state.cases.filter((item) => {
+    const created = new Date(item.createdAt)
+    return !Number.isNaN(created.getTime()) && created >= periodStart && created <= now
+  })
+  const exportPeriod = () => {
+    const rows: string[][] = [
+      ['Period', 'Case reference', 'Type', 'Channel', 'Customer', 'Deceased', 'Status', 'Branch', 'Created', 'Funeral date'],
+      ...periodCases.map((item) => [
+        period,
+        item.reference,
+        item.type,
+        item.intakeChannel || '',
+        item.customerName,
+        item.deceasedName,
+        item.status,
+        item.branch,
+        item.createdAt,
+        item.funeralAt || '',
+      ]),
+    ]
+    downloadCsv(`funeral-${period}-report.csv`, rows)
+  }
   return (
     <section className="page-stack">
-      <div className="operations__notice"><strong>Sample operational summary</strong><span>Report rows may include names and contact details. Access is admin-only in this prototype; exported files are not encrypted or sent to a server.</span></div>
-      <div className="operations__metrics operations__metrics--compact"><Metric label="Total cases" value={state.cases.length} onClick={() => undefined} /><Metric label="Policy-covered" value={state.cases.filter((item) => item.type === 'policy-covered').length} onClick={() => undefined} /><Metric label="Cash walk-ins" value={state.cases.filter((item) => item.type === 'cash-walk-in').length} onClick={() => undefined} /><Metric label="Closed cases" value={state.cases.filter((item) => item.status === 'closed').length} onClick={() => undefined} /></div>
+      <div className="operations__notice"><strong>Operational reporting</strong><span>Weekly, monthly and yearly reports are calculated from recorded case activity. Export only what is authorized and handled under Fidelity privacy controls.</span></div>
+      <div className="operations__form-row">
+        <label className="field"><span className="field__label">Reporting period</span><select className="select" value={period} onChange={(event) => setPeriod(event.target.value as 'week' | 'month' | 'year')}><option value="week">Past 7 days / weekly</option><option value="month">Past month / monthly</option><option value="year">Past year / yearly</option></select></label>
+        <button className="btn btn--primary" type="button" onClick={exportPeriod}>Export {period} report CSV</button>
+      </div>
+      <div className="operations__metrics operations__metrics--compact"><Metric label={`Cases · ${period}`} value={periodCases.length} onClick={() => undefined} /><Metric label="Policy-covered" value={periodCases.filter((item) => item.type === 'policy-covered').length} onClick={() => undefined} /><Metric label="Cash clients" value={periodCases.filter((item) => item.type === 'cash-walk-in').length} onClick={() => undefined} /><Metric label="Closed" value={periodCases.filter((item) => item.status === 'closed').length} onClick={() => undefined} /></div>
+      <section className="card operations__panel"><h3>Channel mix</h3><div className="operations__metrics operations__metrics--compact">
+        {(['web', 'ai-chat', 'whatsapp', 'sms', 'call', 'walk-in', 'online', 'staff'] as const).map((channel) => <Metric key={channel} label={channel.replaceAll('-', ' ')} value={periodCases.filter((item) => item.intakeChannel === channel || (channel === 'online' && item.intakeChannel === 'web')).length} onClick={() => undefined} />)}
+      </div></section>
       <BarChart title="Cases by status" subtitle="Funeral case workload" data={totalsByStatus.map(({ label, count }) => ({ label, value: count }))} />
       <section className="card operations__panel"><h3>Export reports</h3><p className="muted">Download local summaries for the current sample records.</p><div className="operations__form-row"><button className="btn btn--primary" type="button" onClick={onExport}>Export case summary CSV</button><button className="btn btn--outline" type="button" onClick={onExportWallet}>Export Chema ledger CSV</button></div></section>
       <p className="muted">This CSV export is a local convenience for sample records, not a regulated report.</p>

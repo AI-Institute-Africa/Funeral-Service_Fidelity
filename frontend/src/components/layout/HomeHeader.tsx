@@ -77,7 +77,7 @@ export function HomeHeader() {
     const onPointerDown = (event: PointerEvent) => {
       if (!headerRef.current?.contains(event.target as Node)) setIsMenuOpen(false)
     }
-    const media = window.matchMedia('(min-width: 961px)')
+    const media = window.matchMedia('(min-width: 1201px)')
     const onChange = () => media.matches && setIsMenuOpen(false)
     document.addEventListener('pointerdown', onPointerDown)
     media.addEventListener('change', onChange)

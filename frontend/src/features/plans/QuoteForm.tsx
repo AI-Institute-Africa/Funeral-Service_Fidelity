@@ -38,7 +38,7 @@ export function QuoteForm({ plan }: { plan: Plan }) {
   }
 
   return (
-    <aside className="card quote-card" id="quote-form">
+    <aside className="card quote-card">
       <div className="quote-card__header">
         <p className="eyebrow">Quick quotation</p>
         <h3>Request a sample arrangement estimate</h3>

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   availableCommunityBalance,
+  canAccessWalletCase,
   contributionTotals,
   contributionsForCase,
+  visibleWalletCases,
   type ChemaActor,
 } from './data'
 import { chemaStore } from './store'
@@ -36,6 +38,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 })
 
 const admin: ChemaActor = { id: 'u-ndlovu-admin', name: 'Nomsa Ndlovu' }
+const walletHolder: ChemaActor = { id: 'u-nyathi-wallet-holder', name: 'Rudo Nyathi' }
 const familyApprover: ChemaActor = { id: 'u-ndlovu', name: 'Thabo Ndlovu' }
 const finance: ChemaActor = { id: 'u-finance-ops', name: 'Finance operations' }
 
@@ -90,6 +93,39 @@ describe('Chema demo balances and seed', () => {
     const state = chemaStore.getState()
     expect(contributionTotals(contributionsForCase(state, caseId)).digitalTotal).toBe(390)
     expect(availableCommunityBalance(state, caseId)).toBe(before)
+  })
+
+  it('limits family access to assigned wallets while Fidelity administrators oversee all wallets', () => {
+    const cases = chemaStore.listCases()
+
+    expect(visibleWalletCases(cases, 'u-ncube', false).map((item) => item.id)).toEqual(['cw-fr-ncube'])
+    expect(visibleWalletCases(cases, 'u-ncube', true)).toHaveLength(cases.length)
+    expect(visibleWalletCases(cases, 'unassigned-user', false)).toEqual([])
+    expect(canAccessWalletCase(cases[0], undefined, false)).toBe(false)
+    expect(cases.every((item) => !item.mandate.some((person) => person.userId === admin.id))).toBe(true)
+    expect(canAccessWalletCase(cases[0], admin.id, true)).toBe(true)
+    expect(canAccessWalletCase(cases[0], admin.id, false)).toBe(false)
+  })
+
+  it('migrates the previous staff-admin identity out of the family wallet mandate', () => {
+    const seed = chemaStore.getState()
+    const legacy = {
+      ...seed,
+      cases: seed.cases.map((item) => item.id === 'cw-fr-nyathi'
+        ? { ...item, mandate: item.mandate.map((person) => person.userId === walletHolder.id ? { ...person, userId: admin.id, name: admin.name } : person) }
+        : item),
+      payouts: seed.payouts.map((payout) => payout.caseId === 'cw-fr-nyathi'
+        ? { ...payout, requestedBy: admin.name, requestedByUserId: admin.id }
+        : payout),
+    }
+    localStorage.setItem('fidelity.mock.chemaWallet.v2', JSON.stringify(legacy))
+
+    const migrated = chemaStore.getState()
+    const nyathiCase = migrated.cases.find((item) => item.id === 'cw-fr-nyathi')
+
+    expect(nyathiCase?.mandate.some((person) => person.userId === admin.id)).toBe(false)
+    expect(nyathiCase?.mandate.some((person) => person.userId === walletHolder.id && person.role === 'administrator')).toBe(true)
+    expect(migrated.payouts.find((payout) => payout.caseId === 'cw-fr-nyathi')?.requestedByUserId).toBe(walletHolder.id)
   })
 })
 
@@ -217,10 +253,10 @@ describe('maker-checker payout approvals', () => {
   it('prevents self-approval and duplicate decisions, then settles once', () => {
     const payoutId = 'p-grace-1'
 
-    expect(chemaStore.reviewPayout(payoutId, 'approved', admin).ok).toBe(false)
+    expect(chemaStore.reviewPayout(payoutId, 'approved', walletHolder).ok).toBe(false)
     expect(chemaStore.reviewPayout(payoutId, 'approved', familyApprover).ok).toBe(false)
 
-    const finalApproval = chemaStore.reviewPayout(payoutId, 'approved', finance, 'Finance verified the quote.')
+    const finalApproval = chemaStore.reviewPayout(payoutId, 'approved', admin, 'Fidelity oversight approved the request.')
     expect(finalApproval.ok).toBe(true)
     if (!finalApproval.ok) return
     expect(finalApproval.data.status).toBe('initiated')

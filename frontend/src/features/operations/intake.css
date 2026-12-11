@@ -26,6 +26,10 @@
   .intake__policy p,
   .intake__policy small { color: var(--color-text-muted); }
   .intake__policy p { margin: 0; }
+  .intake__policy-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin: 0; }
+  .intake__policy-details div { display: grid; gap: 4px; }
+  .intake__policy-details dt { color: var(--color-text-muted); font-size: 0.8rem; }
+  .intake__policy-details dd { margin: 0; font-weight: 600; }
   .intake__form { gap: var(--space-5); }
   .intake__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
   .intake__wide { grid-column: 1 / -1; }

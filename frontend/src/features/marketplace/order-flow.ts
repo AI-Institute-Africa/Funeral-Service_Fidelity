@@ -177,8 +177,8 @@ export function advanceOrder(record: OrderRecord, now: number): OrderRecord {
   const paidAt = Date.parse(current.payment.paidAt)
   const stages: [Exclude<OrderStatus, 'awaiting_payment' | 'payment_failed' | 'paid' | 'cancelled'>, string][] = [
     ['confirmed', `Confirmed by ${providersLabel(current)}`],
-    ['in_progress', 'In Progress'],
-    ['delivered', 'Closed'],
+    ['in_progress', 'Being prepared'],
+    ['delivered', 'Delivered'],
   ]
   for (const [status, label] of stages) {
     const due = paidAt + STAGE_DELAYS_MS[status]
@@ -189,17 +189,14 @@ export function advanceOrder(record: OrderRecord, now: number): OrderRecord {
   return current
 }
 
-/**
- * What an order can be moved to next by a person (administrator or provider). 'delivered' is the finished state,
- * shown as "Closed"; 'closed' only exists on older records. Mirrored in backend/src/lib/orderStatus.ts.
- */
+/** What an order can be moved to next by a person (administrator or provider). */
 export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   awaiting_payment: ['cancelled'],
   payment_failed: ['cancelled'],
   paid: ['confirmed', 'cancelled'],
   confirmed: ['in_progress', 'cancelled'],
-  in_progress: ['delivered', 'cancelled'],
-  delivered: [],
+  in_progress: ['delivered', 'closed', 'cancelled'],
+  delivered: ['closed'],
   closed: [],
   cancelled: [],
 }

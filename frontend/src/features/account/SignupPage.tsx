@@ -178,7 +178,7 @@ export default function SignupPage() {
         <p className="eyebrow">Get started</p>
         <h1 className="auth-step__title">Create your account</h1>
       </div>
-      <p className="muted">Takes about a minute. Already insured with us? Add your policy and it's ready on day one.</p>
+      <p className="muted">This creates a customer account. Takes about a minute. Already insured with us? Add your policy and it&rsquo;s ready on day one. Fidelity staff accounts are issued by an administrator and cannot be created here.</p>
 
       {/* Registration method tabs */}
       <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '2px solid #e5e7eb', marginBottom: '1.25rem', flexWrap: 'wrap' }}>

@@ -1592,7 +1592,7 @@ components:
           description: An `id` from `GET /plans`.
         serviceType:
           type: string
-          enum: [Traditional burial, Repatriation support, Cemetery planning, Memorial only]
+          enum: [Burial, Repatriation support, Cemetery planning, Memorial only]
         town:
           type: string
           enum: [Harare, Bulawayo, Mutare, Gweru, Chitungwiza]

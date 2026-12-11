@@ -71,8 +71,15 @@ async function request<T>(method: Method, path: string, body: unknown, options: 
     })
 
     if (!response.ok) {
-      if (response.status === 401) unauthorizedHandler?.()
-      throw await toApiError(response)
+      const error = await toApiError(response)
+      if (
+        response.status === 401 &&
+        !controller.signal.aborted &&
+        !['otp_invalid', 'mfa_invalid', 'challenge_invalid'].includes(error.code)
+      ) {
+        unauthorizedHandler?.()
+      }
+      throw error
     }
     if (response.status === 204) return undefined as T
 

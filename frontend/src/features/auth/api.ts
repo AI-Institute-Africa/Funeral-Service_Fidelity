@@ -14,10 +14,25 @@ const MOCK_LATENCY_MS = 450
 const mockServer = () => import('./mock-store')
 
 export async function requestOtp(phone: string): Promise<OtpReceipt> {
+  if (env.useMock) {
+    const server = await mockServer()
+    server.requestOtp(phone)
+    return mockResponse({
+      expiresInSeconds: 300,
+      whatsappDelivered: true,
+      whatsappQueued: false,
+    }, MOCK_LATENCY_MS)
+  }
   return post<OtpReceipt>('/auth/otp', { phone }, { timeoutMs: 25_000 })
 }
 
 export async function signIn(input: SignInInput): Promise<SignInResult> {
+  if (env.useMock) {
+    const server = await mockServer()
+    const user = server.signIn(input)
+    writeSessionUser(user)
+    return mockResponse(user, MOCK_LATENCY_MS)
+  }
   const result = await post<SignInResult>('/auth/signin', input)
   if (!isMfaChallenge(result)) writeSessionUser(result)
   return result
@@ -39,6 +54,13 @@ export async function confirmMfaEnrolment(input: { challenge: string; code: stri
 }
 
 export async function signUp(input: SignUpInput): Promise<User> {
+  if (env.useMock) {
+    const server = await mockServer()
+    const user = server.signUp(input)
+    cart.clear()
+    writeSessionUser(user)
+    return mockResponse(user, MOCK_LATENCY_MS)
+  }
   const user = await post<User>('/auth/signup', input)
   cart.clear()
   writeSessionUser(user)
@@ -67,7 +89,7 @@ export async function getMe(signal?: AbortSignal): Promise<User | null> {
     return user
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      writeSessionUser(null)
+      if (!signal?.aborted) writeSessionUser(null)
       return null
     }
     throw error

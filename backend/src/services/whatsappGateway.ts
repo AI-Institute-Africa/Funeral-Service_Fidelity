@@ -421,14 +421,13 @@ export async function sendWhatsAppAlert(
 
     case 'chema.disbursement':
       message = [
-        '💼 *Chema Wallet — Payout / Settlement Notice*',
+        '💼 *Chema Wallet — Payout Request Received*',
         '',
         `Case Reference: *${payload.caseRef || ''}* (Late ${payload.deceasedName || ''})`,
-        `Amount Disbursed: *US$${payload.amount || 0}*`,
+        `Amount Requested: *US$${payload.amount || 0}*`,
         `Purpose: *${payload.purpose || 'Funeral Logistics / Settlement'}*`,
-        `Destination Account: *${payload.destination || 'Bank / Mobile Wallet'}*`,
         '',
-        'The transaction has been processed and reconciled into the official Chema Case ledger.',
+        'This request is pending independent approval. No funds have been disbursed or reconciled.',
       ].join('\n')
       break
 

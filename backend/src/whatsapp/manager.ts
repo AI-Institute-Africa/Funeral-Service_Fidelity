@@ -6,8 +6,8 @@
  *
  * Differences from Kuwana:
  *  - One company-owned session (SESSION_KEY), paired once by an admin. Kuwana keeps one per user.
- *  - Outbound only. The chat bot is gone; the only inbound handling is STOP / START, which writes
- *    the recipient's opt-out, and delivery receipts, which update the outbox row.
+ *  - Inbound STOP / START, authenticated staff task commands, and public general-information replies.
+ *    Customer replies use the local knowledge base and never query policy or claim records.
  *  - Sends are paced (minimum gap plus jitter) because this is an unofficial client on a business number.
  *
  * Status, QR code and pairing code are written to `whatsapp_connections` so the API can read them
@@ -36,6 +36,7 @@ import { isWhatsAppEnabled } from './settings'
 import { requireSuccessfulParticipantUpdate } from './participantUpdate'
 import { FuneralTaskError, updateFuneralTaskFromWhatsApp } from '../cases/funeralTaskService'
 import { formatFuneralTaskGroupUpdate, formatFuneralTaskReply, parseFuneralTaskCommand } from './taskCommands'
+import { answerWhatsAppCustomerMessage } from './customerAssistant'
 
 /** The one paired session. */
 export const SESSION_KEY = 'company'
@@ -225,16 +226,24 @@ export async function startSession(options: { mode: 'qr' | 'pairing'; phone?: st
           }
           continue
         }
-        if (!(isStopText(text) || isStartText(text))) continue
-        const phone = senderPhone(msg.key)
-        if (!phone) {
-          await logWhatsAppEvent({ type: 'INBOUND', status: 'IGNORED', details: 'STOP/START from a hidden (LID) sender with no phone number; cannot opt out', metadata: { jid: msg.key.remoteJid } })
+        if (isStopText(text) || isStartText(text)) {
+          const phone = senderPhone(msg.key)
+          if (!phone) {
+            await logWhatsAppEvent({ type: 'INBOUND', status: 'IGNORED', details: 'STOP/START from a hidden (LID) sender with no phone number; cannot opt out', metadata: { jid: msg.key.remoteJid } })
+            continue
+          }
+          await handleInboundText(store, 'whatsapp', phone, text)
+          const stopping = isStopText(text)
+          await logWhatsAppEvent({ type: 'OPT_OUT', status: stopping ? 'STOP' : 'START', phone, details: `Recipient replied ${stopping ? 'STOP' : 'START'}` })
+          await sock.sendMessage(msg.key.remoteJid, { text: stopping ? STOP_REPLY : START_REPLY })
           continue
         }
-        await handleInboundText(store, 'whatsapp', phone, text)
-        const stopping = isStopText(text)
-        await logWhatsAppEvent({ type: 'OPT_OUT', status: stopping ? 'STOP' : 'START', phone, details: `Recipient replied ${stopping ? 'STOP' : 'START'}` })
-        await sock.sendMessage(msg.key.remoteJid, { text: stopping ? STOP_REPLY : START_REPLY })
+
+        const phone = senderPhone(msg.key)
+        if (phone && await store.isOptedOut('whatsapp', phone)) continue
+        const sender = phone ?? msg.key.remoteJid
+        const answer = await answerWhatsAppCustomerMessage(sender, text)
+        await sock.sendMessage(msg.key.remoteJid, { text: answer })
       } catch (err) {
         console.error('[whatsapp/manager] Error handling inbound message:', err)
       }

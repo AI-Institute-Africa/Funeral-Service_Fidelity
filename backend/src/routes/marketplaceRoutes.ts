@@ -41,11 +41,6 @@ type OrderMeta = {
 
 const orderMetaById = new Map<string, OrderMeta>()
 
-/** Stops the timed demo progress of an order. */
-export function stopOrderSimulation(orderId: string): void {
-  orderMetaById.delete(orderId)
-}
-
 function normaliseZwPhone(raw: string): string {
   const digits = raw.replace(/[^\d+]/g, '')
   if (digits.startsWith('+263')) return digits

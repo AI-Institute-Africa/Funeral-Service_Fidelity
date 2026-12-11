@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
       // Forward /api unchanged so both the mock and real API keep their documented route prefix.
       proxy: {
         '/api': {
-          target: env.API_PROXY_TARGET || 'http://localhost:4001',
+          target: env.API_PROXY_TARGET || 'http://localhost:4000',
           changeOrigin: true,
         },
       },

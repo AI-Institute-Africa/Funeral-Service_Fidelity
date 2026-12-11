@@ -1,4 +1,6 @@
 import { get, patch, post } from '@/lib/http'
+import { env } from '@/lib/env'
+import { findPolicyByNumber } from '@/features/account'
 import type { CaseStage } from './data'
 import type { CaseResources } from './resource-api'
 
@@ -134,9 +136,43 @@ export type FuneralCaseInput = {
   documents?: { type: "BURIAL_ORDER" | "POLICE_CLEARANCE"; fileName: string; dataUrl?: string }[]
 }
 
+export type PolicyLookupRecord = {
+  number: string
+  holderName: string
+  status: string
+  planName: string
+  coverAmount: number
+  monthlyPremium: number
+  startDate: string
+  monthsPaid: number
+  waitingPeriodMonths: number
+  beneficiaries: { name: string; relationship: string; share?: number }[]
+}
+
 export type CaseStaff = { id: string; name: string; jobTitle?: string; phoneNumber: string | null }
 
-export const getMyFuneralCases = () => get<FuneralCaseRecord[]>('/me/funeral-cases')
+export const getPolicyDetails = (policyNumber: string): Promise<PolicyLookupRecord | undefined> => {
+  if (!env.useMock) {
+    return get<PolicyLookupRecord>(`/me/policies/${encodeURIComponent(policyNumber.trim())}`)
+  }
+  const policy = findPolicyByNumber(policyNumber.trim())
+  return Promise.resolve(policy ? {
+    number: policy.number,
+    holderName: policy.holderName,
+    status: policy.status,
+    planName: policy.planName,
+    coverAmount: policy.coverAmount,
+    monthlyPremium: policy.monthlyPremium,
+    startDate: policy.startDate,
+    monthsPaid: policy.monthsPaid,
+    waitingPeriodMonths: policy.waitingPeriodMonths,
+    beneficiaries: policy.beneficiaries.map(({ name, relationship, share }) => ({ name, relationship, share })),
+  } : undefined)
+}
+
+export const getMyFuneralCases = () => env.useMock
+  ? Promise.resolve([])
+  : get<FuneralCaseRecord[]>('/me/funeral-cases')
 export const getAdminFuneralCases = () => get<FuneralCaseRecord[]>('/admin/funeral-cases')
 export const getCaseStaff = () => get<CaseStaff[]>('/admin/funeral-cases/staff')
 export const getMyFuneralTasks = () => get<CaseTaskRecord[]>('/me/funeral-tasks')

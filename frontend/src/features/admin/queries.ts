@@ -74,7 +74,7 @@ export function useUpdateOrderStatus() {
   const refresh = useRefreshPortal()
   return useMutation({
     mutationFn: ({ id, status }: { id: string; status: Parameters<typeof updateOrderStatus>[1] }) => updateOrderStatus(id, status),
-    onSettled: refresh,
+    onSuccess: refresh,
   })
 }
 

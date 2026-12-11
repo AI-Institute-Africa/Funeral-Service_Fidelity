@@ -5,7 +5,8 @@ import { useAccess, useAuth } from '@/features/auth'
 import { AppShell } from './AppShell'
 
 const roleCopy = {
-  admin: { subtitle: 'Administrator', hint: 'You see only what your role allows. Phone numbers are hidden until you reveal one with a reason, and every reveal and change is logged.' },
+  admin: { subtitle: 'Fidelity administrator', hint: 'You have system-wide oversight. Phone numbers are hidden until you reveal one with a reason, and every reveal and change is logged.' },
+  staff: { subtitle: 'Fidelity staff', hint: 'Your access is limited to the Fidelity staff roles and branches assigned to your account.' },
   provider: { subtitle: 'Provider portal', hint: 'You see only the requests and orders that involve your business.' },
 } as const
 
@@ -15,7 +16,7 @@ export function PortalLayout() {
   const { access } = useAccess()
   const operationsRoute = useMatch(paths.portalOperations)
   const [search] = useSearchParams()
-  const role = user?.role === 'provider' ? 'provider' : 'admin'
+  const role = user?.role === 'provider' ? 'provider' : user?.role === 'staff' ? 'staff' : 'admin'
   const copy = roleCopy[role]
   const currentSection = operationsRoute ? readOperationsSection(search) : undefined
 

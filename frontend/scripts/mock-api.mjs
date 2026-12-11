@@ -1266,6 +1266,7 @@ http
     for (const user of demoUsers) console.log(`  ${user.phone}  ${user.name} (${user.role}${user.providerId ? `, ${user.providerId}` : ''})`)
     console.log(`Staff portal sign-ins (code ${DEMO_OTP}):`)
     console.log(`  +263773000333  Nomsa Ndlovu, administrator: sees 1 urgent request (AR-1051) and everything else`)
+    console.log(`  +263771417719  Takudzwa Kuwenyi, administrator`)
     console.log(`  +263773000222  Chipo Dube, Harare Funeral Care (funeral director): 2 requests waiting (AR-1042, AR-1049)`)
     console.log(`  +263773000444  Farai Chigumba, Msasa Florists (vendor): has an order to confirm (FS-1035)`)
     console.log(`Memorials: public sample at /memorials/grace-nyathi, owned by +263771234567 (it has one tribute awaiting approval)`)

@@ -164,8 +164,8 @@ describe('order lifecycle', () => {
       'Payment received',
       'Posted to Fidelity Life ERP (ERP-FLA-FS-2000)',
       'Confirmed by Msasa Florists',
-      'In Progress',
-      'Closed',
+      'Being prepared',
+      'Delivered',
     ])
   })
 

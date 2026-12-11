@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { rateLimit } from '../middleware/rateLimit'
 import { requireAdminSession, requireSession } from '../middleware/session'
 import { requirePermission } from '../access/guards'
@@ -16,6 +17,19 @@ import {
   KNOWN_STAFF,
   resolveStaffContact,
 } from '../services/multiChannelNotifier'
+
+const chemaNotificationInput = z.object({
+  type: z.enum(['contribution', 'disbursement', 'verification_submitted']),
+  caseRef: z.string().trim().min(1).max(64),
+  deceasedName: z.string().trim().max(120).optional(),
+  amount: z.number().finite().min(0).optional(),
+  contributorName: z.string().trim().max(120).optional(),
+  contributorPhone: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
+  recipientPhone: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
+  method: z.string().trim().max(40).optional(),
+  message: z.string().trim().max(1000).optional(),
+  purpose: z.string().trim().max(200).optional(),
+}).strict()
 
 export function createWhatsAppRouter() {
   const router = Router()
@@ -346,10 +360,15 @@ export function createWhatsAppRouter() {
    * POST /api/whatsapp/notify-chema
    * Sends notifications for Chema Wallet contributions, verification requests and disbursements.
    */
-  router.post('/notify-chema', requireSession, async (req, res) => {
+  router.post('/notify-chema', requireAdminSession, async (req, res) => {
     try {
+      const parsed = chemaNotificationInput.safeParse(req.body)
+      if (!parsed.success) {
+        res.status(422).json({ ok: false, error: 'Invalid Chema notification details.' })
+        return
+      }
       const {
-        type = 'contribution',
+        type,
         caseRef,
         deceasedName,
         amount,
@@ -359,76 +378,84 @@ export function createWhatsAppRouter() {
         method,
         message,
         purpose,
-        destination,
-      } = req.body
+      } = parsed.data
+      if (type !== 'verification_submitted' && (!amount || amount <= 0)) {
+        res.status(422).json({ ok: false, error: 'A positive amount is required for this notification.' })
+        return
+      }
+      const notifications: Array<ReturnType<typeof sendWhatsAppAlert>> = []
 
       if (type === 'contribution') {
         if (contributorPhone) {
-          void sendWhatsAppAlert(contributorPhone, 'chema.contribution', {
+          notifications.push(sendWhatsAppAlert(contributorPhone, 'chema.contribution', {
             caseRef,
             deceasedName,
             amount,
             contributorName,
             method,
             message,
-          })
+          }))
         }
 
         if (recipientPhone) {
-          void sendWhatsAppAlert(recipientPhone, 'chema.contribution', {
+          notifications.push(sendWhatsAppAlert(recipientPhone, 'chema.contribution', {
             caseRef,
             deceasedName,
             amount,
             contributorName: contributorName || 'A generous supporter',
             method,
             message,
-          })
+          }))
         }
 
-        void sendWhatsAppAlert(FIDELITY_OPERATIONS_PHONE, 'admin.chema_submission', {
+        notifications.push(sendWhatsAppAlert(FIDELITY_OPERATIONS_PHONE, 'admin.chema_submission', {
           caseRef,
           deceasedName,
           amount,
           contributorName,
           contributorPhone,
           method,
-        })
+        }))
       } else if (type === 'disbursement') {
         if (recipientPhone) {
-          void sendWhatsAppAlert(recipientPhone, 'chema.disbursement', {
+          notifications.push(sendWhatsAppAlert(recipientPhone, 'chema.disbursement', {
             caseRef,
             deceasedName,
             amount,
             purpose,
-            destination,
-          })
+          }))
         }
-        void sendWhatsAppAlert(FIDELITY_OPERATIONS_PHONE, 'chema.disbursement', {
+        notifications.push(sendWhatsAppAlert(FIDELITY_OPERATIONS_PHONE, 'chema.disbursement', {
           caseRef,
           deceasedName,
           amount,
           purpose,
-          destination,
-        })
+        }))
       } else if (type === 'verification_submitted') {
         if (recipientPhone) {
-          void sendWhatsAppAlert(recipientPhone, 'chema.verification_submitted', {
+          notifications.push(sendWhatsAppAlert(recipientPhone, 'chema.verification_submitted', {
             caseRef,
             deceasedName,
             customerName: contributorName,
-          })
+          }))
         }
-        void sendWhatsAppAlert(FIDELITY_OPERATIONS_PHONE, 'admin.chema_submission', {
+        notifications.push(sendWhatsAppAlert(FIDELITY_OPERATIONS_PHONE, 'admin.chema_submission', {
           caseRef,
           deceasedName,
           amount: 0,
           contributorName: `${contributorName || 'Family'} (Submitted for Verification)`,
-        })
+        }))
       }
 
+      const results = await Promise.all(notifications)
+      const failures = results.filter((result) => !result.ok)
+      if (failures.length > 0) {
+        res.status(502).json({ ok: false, error: 'One or more WhatsApp notifications failed.', failedCount: failures.length })
+        return
+      }
       res.json({
         ok: true,
-        message: 'Chema Wallet WhatsApp alerts successfully dispatched to all parties.',
+        message: 'WhatsApp notifications were accepted by the gateway.',
       })
     } catch (error) {
       const errMessage = error instanceof Error ? error.message : String(error)

@@ -5,9 +5,11 @@ import { Icon } from '@/components/ui/Icon'
 import { StatusChip } from '@/components/ui/StatusChip'
 import { contributePath, funeralRecordPath, paths } from '@/config/routes'
 import { useAuth } from '@/features/auth'
+import { env } from '@/lib/env'
 import {
   activeHoldsForCase,
   availableCommunityBalance,
+  canAccessWalletCase,
   caseProgress,
   contributionStatusLabels,
   contributionTotals,
@@ -77,14 +79,28 @@ export default function ChemaCasePage() {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('all')
   const [cash, setCash] = useState({ amount: '', contributorName: '', note: '' })
+  const isAdmin = user?.role === 'admin'
+
+  if (!env.useMock) {
+    return (
+      <div className="cw-page">
+        <section className="cw-demo-card" role="status">
+          <p className="cw-eyebrow">Chema Wallet unavailable</p>
+          <h1 className="cw-panel__title">Live wallet services are not connected</h1>
+          <p className="cw-demo-card__note">This case workspace uses browser-only demonstration data. No live payment, payout, or persistent wallet service is configured.</p>
+          <Link className="btn btn--primary" to={paths.accountChemaWallet}>Back to Chema Wallet</Link>
+        </section>
+      </div>
+    )
+  }
 
   const item = state.cases.find((entry) => entry.id === id)
-  if (!item) {
+  if (!item || !canAccessWalletCase(item, user?.id, isAdmin)) {
     return (
       <div className="page-stack">
         <div className="card empty empty--large">
-          <h1 className="panel__title">Chema Wallet case not found</h1>
-          <p className="muted">This case may have been removed from the demonstration, or the link is incomplete.</p>
+          <h1 className="panel__title">Chema Wallet case unavailable</h1>
+          <p className="muted">This case is unavailable or your account is not part of its wallet mandate.</p>
           <Link className="btn btn--primary" to={paths.accountChemaWallet}>Back to Chema Wallet</Link>
         </div>
       </div>
@@ -92,10 +108,14 @@ export default function ChemaCasePage() {
   }
 
   const actor = { id: user?.id ?? 'demo-user', name: user?.name ?? 'Demo user' }
-  const isAdmin = user?.role === 'admin'
   const member = item.mandate.find((person) => person.userId === user?.id)
   const canManage = isAdmin || member?.role === 'administrator'
   const canApprove = isAdmin || member?.role === 'administrator' || member?.role === 'approver'
+  const walletRole = isAdmin
+    ? 'Fidelity Life overseer'
+    : member?.role === 'administrator'
+      ? 'Wallet account holder / administrator'
+      : member ? mandateLabel(member.role) : 'Case coordinator'
   const contributions = contributionsForCase(state, item.id)
   const totals = contributionTotals(contributions)
   const progress = caseProgress(item, contributions)
@@ -156,6 +176,7 @@ export default function ChemaCasePage() {
           <h1>{item.privacy.showDeceasedName || active ? item.deceasedName : 'Verified funeral case'}</h1>
           <p className="cw-case-hero__meta">
             {item.caseRef}
+            {' · '}{walletRole}
             {item.dateOfDeath && <> · Date of death {new Date(item.dateOfDeath).toLocaleDateString('en-GB')}</>}
             {item.funeralDate && <> · Burial expected {new Date(item.funeralDate).toLocaleDateString('en-GB')}</>}
           </p>
@@ -163,6 +184,7 @@ export default function ChemaCasePage() {
           <p className="cw-case-hero__info">{item.funeralInfo}</p>
           <div className="cw-action-row">
             {active && <Link className="btn btn--primary btn--sm" to={contributePath(item.contributionToken)}><Icon name="wallet" size={16} /> Open contribution page</Link>}
+            {active && <Link className="btn btn--outline btn--sm" to={contributePath(item.contributionToken)} target="_blank" rel="noreferrer"><Icon name="file" size={16} /> View public page</Link>}
             <Link className="btn btn--outline btn--sm" to={funeralRecordPath(item.funeralRecordId)}><Icon name="archive" size={16} /> Funeral record</Link>
             {item.coordinator && <span className="cw-inline-note">Coordinator: {item.coordinator.name}</span>}
           </div>
@@ -181,6 +203,10 @@ export default function ChemaCasePage() {
           </dl>
         </aside>
       </header>
+
+      <Callout tone="warning">
+        <strong>Demonstration wallet only.</strong> Contributions, balances and payout actions use browser-local sample data; no real funds move. Wallet administrators manage their own case, while Fidelity staff administrators oversee all wallets.
+      </Callout>
 
       <div className="cw-tabs" role="tablist" aria-label="Chema Wallet case sections">
         {tabs.map((entry) => (

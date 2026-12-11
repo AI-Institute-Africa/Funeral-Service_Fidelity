@@ -101,9 +101,11 @@ describe('request lifecycle', () => {
 describe('order permissions', () => {
   it('lets an administrator make any legal move, including cancelling', () => {
     expect(orderActionsFor(order('FS-1035'), 'admin')).toEqual(['confirmed', 'cancelled'])
-    expect(orderActionsFor(order('FS-1017'), 'admin')).toEqual([]) // delivered, which is shown as closed
-    expect(orderActionsFor({ ...order('FS-1017'), status: 'closed' }, 'admin')).toEqual([])
-    expect(orderActionsFor({ ...order('FS-1017'), status: 'cancelled' }, 'admin')).toEqual([])
+    const delivered = seedOrderRecords(NOW).find((candidate) => candidate.reference === 'FS-1017')!
+    expect(orderActionsFor(toPublicOrder(delivered), 'admin')).toEqual(['closed'])
+    const closed = applyOrderStatus(delivered, 'closed', 'Admin', NOW)
+    expect(closed.ok).toBe(true)
+    if (closed.ok) expect(orderActionsFor(toPublicOrder(closed.record), 'admin')).toEqual([])
   })
 
   it('lets a provider move only orders that are wholly theirs, and never cancel', () => {
