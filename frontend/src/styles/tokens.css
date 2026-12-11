@@ -130,6 +130,7 @@
     /* ---- Stacking ---- */
     --z-header: 100;
     --z-drawer: 99;
+    --z-launcher: 90;
     --z-skip: 400;
     --z-toast: 300;
   }

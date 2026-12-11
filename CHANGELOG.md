@@ -39,6 +39,12 @@ What changed in the front end (`frontend/`), newest first. The app runs on sampl
 - Safety and honesty come first: anything suggesting self-harm is answered with a message pointing to emergency services and human help, and questions about what it is (or whether it is the deceased) get a plain answer that it is a program, not a person, counsellor or therapist.
 - The page is labelled as a scripted demonstration, not AI; no AI service is called and nothing typed is sent or saved. Linked from the home page's support section and the footer.
 
+**Changed**
+- The assistant now uses a chat-first layout: a compact identity header with a 24/7 call link, a trust strip, quick-start cards, message timestamps, source labels for knowledge-base answers, a typing indicator, suggested follow-ups, and a sticky composer. On phones the panel fills the screen.
+- Answers render a small, safe subset of Markdown (bold, bullets and numbered steps) instead of showing `**` markers.
+- Assistant answers have a copy button (with a "Copied" confirmation) so a family can keep or share the guidance.
+- A small "Need help?" launcher on public pages opens the assistant; it is hidden on the assistant page itself, steps aside while the mobile menu is open, and no longer covers the footer's last line on phones.
+
 ## Funeral day: schedule, directions and procession sharing (BRD 6.11)
 
 **Added**
