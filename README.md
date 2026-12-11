@@ -79,7 +79,7 @@ Operational form data is stored on the case record. Completing a form marks its 
 
 ## Run the application
 
-The frontend defaults to the live API (`VITE_API_MODE=live`) and the backend defaults to port 4000. Configure the database, secure session secret, live SMS provider, and WhatsApp bridge before starting customer or staff services. Do not use sample policy or demo identity information in a production deployment.
+For a local demonstration, run `cd backend && npm run demo`. It starts a throwaway database, live demo API, web app and role picker with no SMS or WhatsApp sending. The frontend also defaults to built-in mock/demo data in local development (`VITE_API_MODE=mock`). Use `VITE_API_MODE=live` only with a configured database and services. Do not use sample policy or demo identity information in a production deployment.
 
 Development and deployment requirements are in [frontend/docs/development.md](frontend/docs/development.md).
 

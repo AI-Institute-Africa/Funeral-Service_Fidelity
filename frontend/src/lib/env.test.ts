@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { resolveApiMode } from './env'
 
 describe('API mode configuration', () => {
-  it('defaults to the live API', () => {
-    expect(resolveApiMode(undefined, false)).toBe('live')
+  it('defaults to demo mock mode for local development', () => {
+    expect(resolveApiMode(undefined, false)).toBe('mock')
+  })
+
+  it('defaults to the live API for production', () => {
+    expect(resolveApiMode(undefined, true)).toBe('live')
   })
 
   it('allows mock mode for local development only', () => {

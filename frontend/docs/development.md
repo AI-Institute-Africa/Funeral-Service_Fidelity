@@ -11,7 +11,7 @@ npm test         # vitest (unit tests)
 
 ## API modes
 
-The application defaults to `VITE_API_MODE=live` and talks to the API in [`openapi.yaml`](openapi.yaml). `npm run mock-api` remains an explicit local test utility only; never use mock mode or seeded identities for real customer data.
+Local development defaults to `VITE_API_MODE=mock` and uses the built-in sample data. Set `VITE_API_MODE=live` only when connecting to a configured API; production builds always reject mock mode. `npm run mock-api` provides a reference HTTP server for the mock contract. Never use mock mode or seeded identities for real customer data.
 
 Feature layout: `features/auth` is the session (types, API calls, route guard, hooks), `features/account` is the customer's policy and requests, `features/memorials` is the public memorial pages and the owner's editor, and `features/marketplace` is the shop, basket, checkout and orders, and `features/admin` is the staff portal. Other features import each other only through their `index.ts` (for example `@/features/auth`).
 
