@@ -1,0 +1,1 @@
+function e(e){return/^\d{6}$/.test(e)}function t(e){return/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)}function n(e,t){return!e||!e.startsWith(`/`)||e.startsWith(`//`)||e.startsWith(`/\\`)?t:e}export{e as n,n as r,t};
