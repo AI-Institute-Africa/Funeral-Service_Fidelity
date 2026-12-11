@@ -99,6 +99,53 @@
   .operations__panel h3 { margin-top: 0; }
   .operations__panel h4 { margin: 0; }
 
+  @media (max-width: 960px) {
+    .operations__case-list .data-table,
+    .operations__case-list .data-table tbody { display: block; min-width: 0; }
+    .operations__case-list .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .operations__case-list .data-table tbody tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+      padding: var(--space-4);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      box-shadow: var(--shadow-sm);
+    }
+    .operations__case-list .data-table td,
+    .operations__case-list .data-table td:first-child {
+      position: static;
+      display: flex;
+      min-width: 0;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: 0;
+      border: 0;
+      background: none;
+      box-shadow: none;
+      text-align: right;
+    }
+    .operations__case-list .data-table td::before {
+      content: attr(data-label);
+      flex-shrink: 0;
+      color: var(--color-text-muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-align: left;
+      text-transform: uppercase;
+    }
+    .operations__case-list .data-table td > * { min-width: 0; }
+    .operations__case-list .data-table .cell-stack { justify-items: end; }
+  }
+
+  @media (max-width: 640px) {
+    .operations__case-list .data-table tbody tr { grid-template-columns: minmax(0, 1fr); }
+  }
+
   .operations__list,
   .operations__action-list,
   .operations__report-list {

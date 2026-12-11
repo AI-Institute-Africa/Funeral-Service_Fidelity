@@ -5,7 +5,9 @@ import {
   caseClosureBlockers,
   contributionTotal,
   createDefaultTokenCharges,
+  createCaseStages,
   EXHUMATION_REQUIREMENTS,
+  getCaseStagesForType,
   makeReference,
   nextContributionStatuses,
   nextPaymentStatuses,
@@ -72,6 +74,25 @@ const funeralCase: FuneralCase = {
 }
 
 describe('operations workflow helpers', () => {
+  it('keeps cash quotations and policy claims on separate case timelines', () => {
+    const cashStages = createCaseStages('cash-walk-in')
+    const policyStages = createCaseStages('policy-covered')
+
+    expect(cashStages.map((stage) => stage.label).slice(0, 4)).toEqual([
+      'Client consultation / claim review',
+      'Showroom quotation',
+      'Service forms completed',
+      'Case intake and payment path',
+    ])
+    expect(policyStages.map((stage) => stage.label).slice(0, 3)).toEqual([
+      'Client consultation / claim review',
+      'Claim and service forms completed',
+      'Case intake and eligibility / payment path',
+    ])
+    expect(policyStages.some((stage) => stage.label === 'Showroom quotation')).toBe(false)
+    expect(getCaseStagesForType(cashStages, 'policy-covered').some((stage) => stage.label === 'Showroom quotation')).toBe(false)
+  })
+
   it('only allows activation after approval and all required checks', () => {
     expect(canActivatePolicy(policy)).toBe(true)
     expect(canActivatePolicy({ ...policy, status: 'under-review' })).toBe(false)
